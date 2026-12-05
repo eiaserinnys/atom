@@ -43,7 +43,7 @@ When `compile_subtree` encounters a symlink node, it expands the children of tha
 
 ### Prerequisites
 
-- Node.js 20.19+ or 22.12+, and npm
+- Node.js 24 or newer, and npm
 - pnpm 10.33+ or 11.15+ (pnpm 11 requires Node.js 22+); the dashboard workspace explicitly permits esbuild's install script.
 
 ### 1. Install Dependencies
