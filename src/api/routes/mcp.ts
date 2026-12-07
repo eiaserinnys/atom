@@ -24,7 +24,9 @@ export const mcpRoutes: FastifyPluginAsync<McpRoutesOptions> = async (app, { nei
     }
 
     const server = new McpServer({ name: "atom", version: "0.1.0" });
-    const scopedServer = createScopedMcpServer(server, agent.scope);
+    const alwaysLoadHeader = request.headers['x-mcp-always-load'] as string | undefined;
+    const alwaysLoad = new Set(alwaysLoadHeader?.split(",").map((name) => name.trim()));
+    const scopedServer = createScopedMcpServer(server, agent.scope, alwaysLoad);
     registerAllTools(scopedServer, { agentId: agent.agent_id, scope: agent.scope, neighbors: neighborService });
     explainDisabledWriteTools(server, agent.scope);
 
