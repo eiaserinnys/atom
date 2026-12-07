@@ -1,4 +1,4 @@
-import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import type { McpServer, RegisteredTool } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { CallToolRequestSchema } from "@modelcontextprotocol/sdk/types.js";
 import type { AgentScope } from "../shared/types.js";
 
@@ -28,8 +28,12 @@ export const WRITE_MCP_TOOLS = [
 const READ_ONLY_TOOL_NAMES = new Set<string>(READ_ONLY_MCP_TOOLS);
 const WRITE_TOOL_NAMES = new Set<string>(WRITE_MCP_TOOLS);
 
-export function createScopedMcpServer(server: McpServer, scope: AgentScope): McpServer {
-  const registerTool = server.tool.bind(server) as unknown as (name: string, ...args: unknown[]) => unknown;
+export function createScopedMcpServer(
+  server: McpServer,
+  scope: AgentScope,
+  alwaysLoad: ReadonlySet<string> = new Set()
+): McpServer {
+  const registerTool = server.tool.bind(server) as unknown as (name: string, ...args: unknown[]) => RegisteredTool;
   return new Proxy(server, {
     get(target, property, receiver) {
       if (property !== "tool") return Reflect.get(target, property, receiver);
@@ -38,7 +42,11 @@ export function createScopedMcpServer(server: McpServer, scope: AgentScope): Mcp
           throw new Error(`MCP tool is missing a scope classification: ${name}`);
         }
         if (scope === "read" && WRITE_TOOL_NAMES.has(name)) return undefined;
-        return registerTool(name, ...args);
+        const registered = registerTool(name, ...args);
+        if (alwaysLoad.has(name)) {
+          registered.update({ _meta: { ...registered._meta, "anthropic/alwaysLoad": true } });
+        }
+        return registered;
       };
     },
   });
