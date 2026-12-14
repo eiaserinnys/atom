@@ -15,9 +15,27 @@ export function matchesAdminPassword(candidate: string): boolean {
   return timingSafeEqual(sha256(candidate), sha256(getDashboardAdminPassword()!));
 }
 
+export function serviceBearer(): string | undefined {
+  return process.env['AUTH_BEARER_TOKEN']?.trim() || undefined;
+}
+
+export function matchesServiceBearer(header: string | undefined): boolean {
+  const bearer = serviceBearer();
+  return !!bearer && !!header && timingSafeEqual(sha256(header), sha256('Bearer ' + bearer));
+}
+
 export function passwordSessionBinding(password: string): string {
+  return sessionBinding('password', password);
+}
+
+export function serviceSessionBinding(): string | undefined {
+  const bearer = serviceBearer();
+  return bearer && sessionBinding('service', bearer);
+}
+
+function sessionBinding(kind: 'password' | 'service', credential: string): string {
   return createHmac('sha256', process.env['JWT_SECRET']!)
-    .update(`atom-password-session\0${password}`)
+    .update(`atom-${kind}-session\0${credential}`)
     .digest()
     .subarray(0, 16)
     .toString('base64url');
@@ -28,8 +46,9 @@ export function currentSessionBinding(): string | undefined {
   return resolveAuthMode() === 'password' ? passwordSessionBinding(getDashboardAdminPassword()!) : undefined;
 }
 
-export function sessionBindingMatches(claim: unknown): boolean {
-  const expected = currentSessionBinding();
+export function sessionBindingMatches(claim: unknown, service = false): boolean {
+  const expected = service ? serviceSessionBinding() : currentSessionBinding();
+  if (service && (!expected || resolveAuthMode() !== 'password')) return false;
   if (expected === undefined) return true;
   if (typeof claim !== 'string') return false;
   const given = Buffer.from(claim);

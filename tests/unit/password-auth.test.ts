@@ -1,3 +1,6 @@
+import { jest } from '@jest/globals';
+import { cardApiRoutes } from '../../src/api/routes/card_api.js';
+import { passwordStatusServer } from '../setup/password-status.js';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import cookie from '@fastify/cookie';
@@ -18,6 +21,8 @@ import { SqliteAdapter } from '../../src/db/adapters/sqlite.js';
 import { runMigrations, setDb } from '../../src/db/client.js';
 import { ensurePasswordAdminUser, findUserByEmail, insertUser, updateUserActive } from '../../src/db/queries/users.js';
 
+const orch = passwordStatusServer();
+
 const migrations = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../src/db/migrations-sqlite');
 const secret = 'password-auth-test-secret';
 const originalEnv = { ...process.env };
@@ -31,6 +36,7 @@ async function makeApp(): Promise<FastifyInstance> {
   server.register(createPasswordLoginRoutes());
   server.addHook('preHandler', authMiddleware);
   server.register(cardRoutes);
+  server.register(cardApiRoutes);
   server.register(treeRoutes);
   server.register(configRoutes);
   await server.ready();
@@ -38,7 +44,7 @@ async function makeApp(): Promise<FastifyInstance> {
 }
 
 beforeEach(async () => {
-  process.env = { ...originalEnv, JWT_SECRET: secret, FRONTEND_URL: 'http://localhost:5173' };
+  process.env = { ...originalEnv, ...orch.env, JWT_SECRET: secret, FRONTEND_URL: 'http://localhost:5173' };
   for (const key of ['GOOGLE_CLIENT_ID', 'SLACK_CLIENT_ID', 'DASHBOARD_ADMIN_PASSWORD', 'AUTH_BYPASS']) delete process.env[key];
   db = new SqliteAdapter(':memory:');
   setDb(db);
@@ -156,5 +162,76 @@ describe('password authentication', () => {
     expect(blocked.statusCode).toBe(429);
     expect(Number(blocked.headers['retry-after'])).toBeGreaterThanOrEqual(1);
     expect((await app.inject({ method: 'POST', url: '/api/auth/password-login', remoteAddress: '192.0.2.2', payload: { password: 'password' } })).statusCode).toBe(200);
+  });
+});
+
+
+describe('Soulstream login policy', () => {
+  beforeEach(async () => {
+    process.env['DASHBOARD_ADMIN_PASSWORD'] = 'password';
+    app = await makeApp();
+  });
+  const login = () => app.inject({ method: 'POST', url: '/api/auth/password-login', payload: { password: 'password' } });
+  const service = (authorization?: string) => app.inject({
+    method: 'POST', url: '/api/auth/service-login', headers: authorization ? { authorization } : {},
+  });
+
+  it('checks on every login and fails closed', async () => {
+    expect((await login()).statusCode).toBe(200);
+    orch.status.enabled = false;
+    expect((await login()).statusCode).toBe(403);
+    orch.status.enabled = 'true';
+    expect((await login()).statusCode).toBe(503);
+    orch.status.enabled = true;
+    orch.status.code = 500;
+    expect((await login()).statusCode).toBe(503);
+    orch.status.hang = true;
+    expect((await login()).statusCode).toBe(503);
+    process.env['SOULSTREAM_ORCH_URL'] = 'http://127.0.0.1:1';
+    expect((await login()).statusCode).toBe(503);
+    delete process.env['SOULSTREAM_ORCH_URL'];
+    expect((await login()).statusCode).toBe(503);
+    Object.assign(process.env, orch.env);
+    delete process.env['AUTH_BEARER_TOKEN'];
+    expect((await login()).statusCode).toBe(503);
+    expect(orch.status.calls).toBe(5);
+  });
+
+  it('requires a configured bearer, password mode and rate limits failures', async () => {
+    delete process.env['DASHBOARD_ADMIN_PASSWORD'];
+    expect((await service('Bearer installer')).statusCode).toBe(404);
+    process.env['DASHBOARD_ADMIN_PASSWORD'] = 'password';
+    delete process.env['AUTH_BEARER_TOKEN'];
+    expect((await service('Bearer installer')).statusCode).toBe(401);
+    process.env['AUTH_BEARER_TOKEN'] = '';
+    expect((await service('Bearer ')).statusCode).toBe(401);
+    process.env['AUTH_BEARER_TOKEN'] = 'installer';
+    expect((await service()).statusCode).toBe(401);
+    for (let i = 0; i < 7; i++) expect((await service('Bearer wrong')).statusCode).toBe(401);
+    expect((await service('Bearer installer')).statusCode).toBe(429);
+  });
+
+  it('issues a bearer-bound 15 minute admin cookie without contacting Soulstream', async () => {
+    orch.status.enabled = false;
+    const result = await service('Bearer installer');
+    expect(result.statusCode).toBe(200);
+    expect(orch.status.calls).toBe(0);
+    const cookie = result.headers['set-cookie'] as string;
+    expect(cookie).toContain('Max-Age=900');
+    const headers = { cookie: cookie.split(';')[0] };
+    process.env['DASHBOARD_ADMIN_PASSWORD'] = 'changed';
+    const created = await app.inject({ method: 'POST', url: '/api/config/agents', headers, payload: { agent_id: 'installer' } });
+    expect(created.statusCode).toBe(201);
+    expect((await app.inject({ url: '/api/tree/outline', headers: { 'x-api-key': created.json().secret } })).statusCode).toBe(200);
+    const read = () => app.inject({ url: '/tree', headers });
+    expect((await read()).statusCode).toBe(200);
+    process.env['AUTH_BEARER_TOKEN'] = 'rotated';
+    expect((await read()).statusCode).toBe(401);
+    process.env['AUTH_BEARER_TOKEN'] = 'installer';
+    jest.useFakeTimers({ doNotFake: ['nextTick', 'setImmediate'] });
+    try {
+      jest.setSystemTime(Date.now() + 901000);
+      expect((await read()).statusCode).toBe(401);
+    } finally { jest.useRealTimers(); }
   });
 });

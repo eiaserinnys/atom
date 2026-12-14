@@ -1,3 +1,4 @@
+import { passwordStatusServer } from '../setup/password-status.js';
 import path from 'node:path';
 import os from 'node:os';
 import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
@@ -13,6 +14,8 @@ import { configRoutes } from '../../src/api/routes/config.js';
 import { createDashboardStaticRoutes, isReservedBackendPath } from '../../src/api/static-dashboard.js';
 import { SqliteAdapter } from '../../src/db/adapters/sqlite.js';
 import { runMigrations, setDb } from '../../src/db/client.js';
+
+const orch = passwordStatusServer();
 
 const migrations = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../src/db/migrations-sqlite');
 const originalEnv = { ...process.env };
@@ -35,7 +38,7 @@ async function makeApp(staticDir?: string): Promise<FastifyInstance> {
 }
 
 beforeEach(async () => {
-  process.env = { ...originalEnv, JWT_SECRET: 'static-dashboard-test-secret', DASHBOARD_ADMIN_PASSWORD: 'password' };
+  process.env = { ...originalEnv, ...orch.env, JWT_SECRET: 'static-dashboard-test-secret', DASHBOARD_ADMIN_PASSWORD: 'password' };
   for (const key of ['GOOGLE_CLIENT_ID', 'SLACK_CLIENT_ID', 'AUTH_BYPASS']) delete process.env[key];
   db = new SqliteAdapter(':memory:');
   setDb(db);

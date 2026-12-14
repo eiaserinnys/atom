@@ -16,7 +16,7 @@ export async function verifyAccessToken(token: string): Promise<AccessTokenPaylo
   try {
     const { payload } = await jwtVerify(token, new TextEncoder().encode(process.env["JWT_SECRET"]!));
     if (!isAllowedAccessJwtPayload(payload) || typeof payload["id"] !== "string") return null;
-    if (!sessionBindingMatches(payload["pwf"])) return null;
+    if (!sessionBindingMatches(payload["pwf"], payload["service"] === true)) return null;
     return payload as AccessTokenPayload;
   } catch {
     return null;

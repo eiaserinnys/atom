@@ -1,3 +1,4 @@
+import { passwordStatusServer } from '../setup/password-status.js';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -16,6 +17,8 @@ import { treeRoutes } from '../../src/api/routes/tree.js';
 import { SqliteAdapter } from '../../src/db/adapters/sqlite.js';
 import { runMigrations, setDb } from '../../src/db/client.js';
 import { findUserByEmail, updateUserRole } from '../../src/db/queries/users.js';
+
+const orch = passwordStatusServer();
 
 const migrations = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../src/db/migrations-sqlite');
 const OLD = 'old-password-1';
@@ -61,7 +64,7 @@ beforeEach(async () => {
   envFile = path.join(dir, 'custom.env');
   fs.writeFileSync(envFile, ENV_FILE_TEXT);
   process.env = {
-    ...originalEnv, JWT_SECRET: 'password-change-test-secret', FRONTEND_URL: 'http://localhost:5173',
+    ...originalEnv, ...orch.env, JWT_SECRET: 'password-change-test-secret', FRONTEND_URL: 'http://localhost:5173',
     ATOM_ENV_FILE: envFile, DASHBOARD_ADMIN_PASSWORD: OLD,
   };
   for (const key of ['GOOGLE_CLIENT_ID', 'SLACK_CLIENT_ID', 'AUTH_BYPASS']) delete process.env[key];
