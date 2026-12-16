@@ -176,6 +176,25 @@ describe('Soulstream login policy', () => {
     method: 'POST', url: '/api/auth/service-login', headers: authorization ? { authorization } : {},
   });
 
+  it.each([undefined, '', '   '])('uses only the local password for URL %p', async (url) => {
+    if (url === undefined) delete process.env['SOULSTREAM_ORCH_URL'];
+    else process.env['SOULSTREAM_ORCH_URL'] = url;
+    const fetchSpy = jest.spyOn(globalThis, 'fetch');
+    try {
+      const result = await login();
+      expect(result.statusCode).toBe(200);
+      const cookie = (result.headers['set-cookie'] as string).split(';')[0];
+      const status = await app.inject({ url: '/api/auth/status', headers: { cookie } });
+      expect(status.json()).toMatchObject({ authenticated: true, role: 'admin' });
+      const bad = await app.inject({ method: 'POST', url: '/api/auth/password-login', payload: { password: 'wrong' } });
+      expect(bad.statusCode).toBe(401);
+      expect(bad.headers['set-cookie']).toBeUndefined();
+      expect(fetchSpy).not.toHaveBeenCalled();
+    } finally {
+      fetchSpy.mockRestore();
+    }
+  });
+
   it('checks on every login and fails closed', async () => {
     expect((await login()).statusCode).toBe(200);
     orch.status.enabled = false;
@@ -188,8 +207,6 @@ describe('Soulstream login policy', () => {
     orch.status.hang = true;
     expect((await login()).statusCode).toBe(503);
     process.env['SOULSTREAM_ORCH_URL'] = 'http://127.0.0.1:1';
-    expect((await login()).statusCode).toBe(503);
-    delete process.env['SOULSTREAM_ORCH_URL'];
     expect((await login()).statusCode).toBe(503);
     Object.assign(process.env, orch.env);
     delete process.env['AUTH_BEARER_TOKEN'];

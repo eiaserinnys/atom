@@ -26,8 +26,9 @@ export function isHttpsRequest(req: FastifyRequest): boolean {
 
 async function passwordLoginEnabled(): Promise<boolean | undefined> {
   const url = process.env['SOULSTREAM_ORCH_URL']?.trim();
+  if (!url) return true;
   const bearer = serviceBearer();
-  if (!url || !bearer) return undefined;
+  if (!bearer) return undefined;
   try {
     const response = await fetch(new URL('/api/internal/auth/password-status', url), {
       headers: { Authorization: 'Bearer ' + bearer },
