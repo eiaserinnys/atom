@@ -3,6 +3,7 @@ import { SignJWT } from 'jose';
 import { getDb } from '../../db/client.js';
 import { ensurePasswordAdminUser, findUserById, type User } from '../../db/queries/users.js';
 import {
+  matchesServiceBearer, serviceBearer, serviceSessionBinding,
   UNSTORABLE_PASSWORD_MESSAGE, type PasswordSavePlan, matchesAdminPassword, passwordSessionBinding, planPasswordSave, saveAdminPassword, validateNewPassword,
 } from '../admin-password.js';
 import { resolveAuthMode } from '../auth-mode.js';
@@ -23,18 +24,42 @@ export function isHttpsRequest(req: FastifyRequest): boolean {
   return req.protocol === 'https';
 }
 
+async function passwordLoginEnabled(): Promise<boolean | undefined> {
+  const url = process.env['SOULSTREAM_ORCH_URL']?.trim();
+  if (!url) return true;
+  const bearer = serviceBearer();
+  if (!bearer) return undefined;
+  try {
+    const response = await fetch(new URL('/api/internal/auth/password-status', url), {
+      headers: { Authorization: 'Bearer ' + bearer },
+      redirect: 'error',
+      signal: AbortSignal.timeout(3000),
+    });
+    if (!response.ok) return undefined;
+    const body = await response.json() as { password_login_enabled?: unknown };
+    return typeof body.password_login_enabled === 'boolean' ? body.password_login_enabled : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+type LoginSession = { password: string } | { service: true };
+
 async function setSessionCookie(
-  reply: FastifyReply, req: FastifyRequest, user: Pick<User, 'id' | 'email' | 'display_name' | 'role'>, password: string,
+  reply: FastifyReply, req: FastifyRequest, user: Pick<User, 'id' | 'email' | 'display_name' | 'role'>,
+  session: LoginSession,
 ): Promise<void> {
+  const maxAge = 'service' in session ? 15 * 60 : JWT_EXPIRY_SECONDS;
   const token = await new SignJWT({
-    id: user.id, email: user.email, name: user.display_name, role: user.role, typ: 'access', pwf: passwordSessionBinding(password),
+    id: user.id, email: user.email, name: user.display_name, role: user.role, typ: 'access',
+    ...('service' in session ? { service: true, pwf: serviceSessionBinding() } : { pwf: passwordSessionBinding(session.password) }),
   })
     .setProtectedHeader({ alg: 'HS256' })
     .setIssuedAt()
-    .setExpirationTime(`${JWT_EXPIRY_SECONDS}s`)
+    .setExpirationTime(`${maxAge}s`)
     .sign(new TextEncoder().encode(process.env['JWT_SECRET']!));
   reply.setCookie(JWT_COOKIE_NAME, token, {
-    httpOnly: true, sameSite: 'lax', path: '/', maxAge: JWT_EXPIRY_SECONDS, secure: isHttpsRequest(req),
+    httpOnly: true, sameSite: 'lax', path: '/', maxAge, secure: isHttpsRequest(req),
   });
 }
 
@@ -47,24 +72,39 @@ export function createPasswordLoginRoutes(
   deps: PasswordLoginDeps = { ...defaultDeps, limiter: createLoginRateLimiter({ now: defaultDeps.now }) },
 ): FastifyPluginAsync {
   return async (app) => {
-    app.post('/api/auth/password-login', async (req, reply) => {
+    async function login(req: FastifyRequest, reply: FastifyReply, service: boolean) {
       if (resolveAuthMode() !== 'password') return reply.code(404).send({ error: 'Not Found' });
       const limit = deps.limiter.check(req.ip);
       if (limit.blocked) {
         return reply.header('Retry-After', String(limit.retryAfterSec)).code(429).send({ error: 'Too many login attempts' });
       }
-      const password = (req.body as { password?: unknown } | null)?.password;
-      if (typeof password !== 'string') return reply.code(400).send({ error: 'Invalid request' });
-      if (!matchesAdminPassword(password)) {
-        deps.limiter.recordFailure(req.ip);
-        return reply.code(401).send({ error: 'Invalid password' });
+      let session: LoginSession;
+      if (service) {
+        if (!matchesServiceBearer(req.headers.authorization)) {
+          deps.limiter.recordFailure(req.ip);
+          return reply.code(401).send({ error: 'Invalid service bearer' });
+        }
+        session = { service: true };
+      } else {
+        const enabled = await passwordLoginEnabled();
+        if (enabled === undefined) return reply.code(503).send({ error: 'Cannot verify password login status with Soulstream' });
+        if (!enabled) return reply.code(403).send({ error: 'Password login is disabled in Soulstream' });
+        const candidate = (req.body as { password?: unknown } | null)?.password;
+        if (typeof candidate !== 'string') return reply.code(400).send({ error: 'Invalid request' });
+        if (!matchesAdminPassword(candidate)) {
+          deps.limiter.recordFailure(req.ip);
+          return reply.code(401).send({ error: 'Invalid password' });
+        }
+        session = { password: candidate };
       }
       deps.limiter.reset(req.ip);
       const user = await deps.ensurePasswordAdminUser(deps.getDb());
       if (!user.is_active) return reply.code(403).send({ error: 'Account disabled' });
-      await setSessionCookie(reply, req, user, password);
+      await setSessionCookie(reply, req, user, session);
       return reply.send({ ok: true });
-    });
+    }
+    app.post('/api/auth/password-login', (req, reply) => login(req, reply, false));
+    app.post('/api/auth/service-login', (req, reply) => login(req, reply, true));
 
     app.post('/api/auth/password', async (req, reply) => {
       if (resolveAuthMode() !== 'password') return reply.code(404).send({ error: 'Not Found' });
@@ -107,7 +147,7 @@ export function createPasswordLoginRoutes(
       }
       deps.limiter.reset(req.ip);
       closeUserEventConnections(user.id);
-      await setSessionCookie(reply, req, user, next as string);
+      await setSessionCookie(reply, req, user, { password: next as string });
       return reply.send({ ok: true });
     });
   };

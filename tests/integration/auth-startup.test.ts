@@ -1,3 +1,4 @@
+import { passwordStatusServer } from '../setup/password-status.js';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { once } from 'node:events';
 import { cpSync, existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
@@ -5,6 +6,8 @@ import { networkInterfaces, tmpdir } from 'node:os';
 import { createConnection } from 'node:net';
 import path from 'node:path';
 import Database from 'better-sqlite3';
+
+const orch = passwordStatusServer();
 
 // Exercise the real startup path in a foreground-owned child with a fresh env and DB.
 // Other route integration tests use Fastify directly and cannot cover listen/seed.
@@ -162,7 +165,7 @@ test('a password-mode server starts with the file setup wrote, and that password
   expect(setupOutput).not.toContain(password);
   expect(setupOutput).not.toContain(/^JWT_SECRET=(.*)$/m.exec(readFileSync(envFile, 'utf8'))![1]);
 
-  const server = await startServer('', false, { ATOM_ENV_FILE: envFile });
+  const server = await startServer('', false, { ...orch.env, ATOM_ENV_FILE: envFile });
   const providers = await (await fetch(server.address + '/api/auth/providers')).json();
   expect(providers).toEqual({ google: false, slack: false, password: true });
   const login = (candidate: string) => fetch(server.address + '/api/auth/password-login', {
