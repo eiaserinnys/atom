@@ -320,22 +320,28 @@ function buildSqliteQuery(filters: SearchFilters, ftsQueries: SearchMatchQueries
     : "rank";
 
   if (scoped) {
-    // FTS5 BM25 statistics include hidden cards. Order whole matches first, then by ID.
+    // FTS5 highlight uses the index's token and phrase matches. Each matching
+    // span adds one character, so this score depends only on the visible card.
+    const matches = (column: number, field: string) =>
+      `(COALESCE(length(highlight(cards_fts, ${column}, '+', '')), 0) - length(COALESCE(c.${field}, '')))`;
+    const relevance = `(3.0 * ${matches(0, "title")} + ${matches(1, "content")} + ${matches(2, "tags")})
+      / (80 + length(c.title) + length(COALESCE(c.content, '')) + length(COALESCE(c.tags, '')))`;
     const wholeMatch = hasPrefixOnlyMatches ? "(whole_matches.whole_rowid IS NOT NULL)" : "1";
     const sql = `${subtreeCte ? subtreeCte.trimEnd() + "," : "WITH"} ${wholeMatchCte}top AS MATERIALIZED (
        SELECT c.id, c.title, c.card_type, ${wholeMatch} AS whole_match,
+              ${relevance} AS relevance,
               snippet(cards_fts, -1, '<b>', '</b>', '...', 20) AS snippet
        FROM cards_fts
        CROSS JOIN cards c ON c.search_rowid = cards_fts.rowid
        ${wholeRankJoin}
        WHERE cards_fts MATCH $${matchIdx}${whereExtra}
-       ORDER BY whole_match DESC, c.id ASC
+       ORDER BY whole_match DESC, relevance DESC, c.id ASC
        LIMIT $${limitIdx}
      )
      SELECT c.id AS card_id, ${nodeIdSelection} AS node_id, c.title, c.card_type,
             ${isSymlinkSelection} AS is_symlink, c.snippet
      FROM top c
-     ORDER BY c.whole_match DESC, c.id ASC`;
+     ORDER BY c.whole_match DESC, c.relevance DESC, c.id ASC`;
     return { sql, params };
   }
 

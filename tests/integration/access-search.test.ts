@@ -21,8 +21,7 @@ describe.each(["postgres", "sqlite"] as const)("branch search on %s", backend =>
       await upgrade();
       setDb(db);
       const caller = { subject: "key", id: randomUUID(), accessScope: "branches", canWrite: false } as const;
-      async function card(title: string, content = title) {
-        const id = randomUUID();
+      async function card(title: string, content = title, id = randomUUID()) {
         await db.query("INSERT INTO cards (id, title, content, card_type) VALUES ($1, $2, $3, 'knowledge')", [id, title, content]);
         return id;
       }
@@ -128,6 +127,18 @@ describe.each(["postgres", "sqlite"] as const)("branch search on %s", backend =>
       await db.query("UPDATE tree_nodes SET parent_node_id = $1 WHERE id = $2", [visibleFirst, root]);
       expect(await nodeAccessLevel(db, caller, visibleFirst)).toBe("read");
       expect(await nodeAccessLevel(db, caller, hiddenRoot)).toBe("none");
+
+      const weaker = await card("Release notes", "Deploy. " + "Other topics. ".repeat(100),
+        "00000000-0000-4000-8000-000000000001");
+      const guide = await card("Deploy guide", "Deploy the service.",
+        "00000000-0000-4000-8000-000000000002");
+      await place(weaker, root);
+      await place(guide, root);
+      const searchDeploy = () => searchCards({ query: "deploy", limit: 1 }, caller);
+      expect((await searchDeploy()).map(result => result.card_id)).toEqual([guide]);
+      await db.query("UPDATE cards SET title = $1, content = $2 WHERE id = $3",
+        ["Deploy", "Deploy guide. ".repeat(100), hidden]);
+      expect((await searchDeploy()).map(result => result.card_id)).toEqual([guide]);
     });
   });
 });

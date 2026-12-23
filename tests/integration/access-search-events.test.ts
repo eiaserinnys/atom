@@ -7,12 +7,12 @@ import { ensurePasswordAdminUser } from "../../src/db/queries/users.js";
 import { selectCardById } from "../../src/db/queries/cards.js";
 import { withMigration017 } from "./migration-018-fixture.js";
 
-test("scoped SSE drops hidden data, sends ID-only removals, and closes for a disabled user", async () => {
+test.each(["all", "branches"] as const)("SSE enforces branch access after joining with %s scope", async initialScope => {
   await withMigration017("sqlite", async (db, upgrade) => {
     await upgrade();
     setDb(db);
     const user = await ensurePasswordAdminUser(db);
-    await db.query("UPDATE users SET access_scope = 'branches' WHERE id = $1", [user.id]);
+    await db.query("UPDATE users SET access_scope = $1 WHERE id = $2", [initialScope, user.id]);
     async function place(title: string, parent: string | null = null) {
       const cardId = randomUUID();
       const nodeId = randomUUID();
@@ -36,7 +36,9 @@ test("scoped SSE drops hidden data, sends ID-only removals, and closes for a dis
     const app = Fastify();
     app.addHook("preHandler", async req => {
       req.jwtUser = { id: user.id, email: user.email, name: "Fixture", role: user.role };
-      req.branchCaller = { subject: "user", id: user.id, accessScope: "branches", canWrite: true };
+      if (initialScope === "branches") {
+        req.branchCaller = { subject: "user", id: user.id, accessScope: "branches", canWrite: true };
+      }
     });
     await app.register(eventsRoutes);
     const url = await app.listen({ host: "127.0.0.1", port: 0 });
@@ -56,6 +58,14 @@ test("scoped SSE drops hidden data, sends ID-only removals, and closes for a dis
         buffered = buffered.slice(end + 2);
         return message;
       }
+      if (initialScope === "all") {
+        emit(privateRoot);
+        expect(await nextEvent()).toMatchObject({ type: "card:updated", cardId: privateRoot.cardId });
+        await db.query("UPDATE users SET access_scope = 'branches' WHERE id = $1", [user.id]);
+        emit(privateRoot);
+        expect(await nextEvent()).toEqual({ type: "node:deleted", nodeId: privateRoot.nodeId });
+      }
+
       emit(privateRoot);
       emit(root);
       expect(await nextEvent()).toMatchObject({ type: "card:updated", cardId: root.cardId });

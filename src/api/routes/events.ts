@@ -113,10 +113,22 @@ export async function eventsRoutes(app: FastifyInstance): Promise<void> {
               subject: "user", id: user.id, accessScope: "branches", canWrite: user.role !== "viewer",
             });
             const next = await visibleNodes(db);
-            const removals = [...(visible ?? [])].filter(id => !next.has(id));
-            visible = next;
-            for (const nodeId of removals) write({ type: "node:deleted", nodeId });
             const patches = event.type === "batch:completed" ? event.patches : [event];
+            // A whole-tree stream needs a baseline only when its scope narrows.
+            // Include placements deleted by the triggering event.
+            if (!visible) {
+              visible = await visibleNodes(getDb());
+              for (const patch of patches) {
+                if (patch.type === "node:deleted") visible.add(patch.nodeId);
+                if (patch.type === "card:deleted") {
+                  for (const nodeId of patch.nodeIds) visible.add(nodeId);
+                }
+              }
+            }
+            for (const nodeId of visible) {
+              if (!next.has(nodeId)) write({ type: "node:deleted", nodeId });
+            }
+            visible = next;
             for (const patch of patches) {
               const scoped = await scopedPatch(patch, db, next);
               if (scoped) write(scoped);
