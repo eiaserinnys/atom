@@ -3,6 +3,7 @@ import { deserializeBoolean } from '../utils.js';
 import type { AgentScope } from '../../shared/types.js';
 
 export interface Agent {
+  access_scope?: 'all' | 'branches';
   id: string;
   agent_id: string;
   secret_hash: string;
@@ -76,5 +77,8 @@ export async function findActiveAgents(db: Queryable): Promise<Agent[]> {
   const result = await db.query(
     `SELECT * FROM agents WHERE is_active = true`
   );
-  return result.rows.map(rowToAgent);
+  return result.rows.map(row => ({
+    ...rowToAgent(row),
+    ...(row["access_scope"] === "branches" ? { access_scope: "branches" as const } : {}),
+  }));
 }

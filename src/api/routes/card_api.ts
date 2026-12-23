@@ -1,3 +1,5 @@
+import { getDb } from "../../db/client.js";
+import { readDatabase } from "../../services/access/read-database.js";
 import type { FastifyInstance, FastifyRequest, FastifyReply } from "fastify";
 import { createCard, updateCard } from "../../services/card.service.js";
 import { listChildren, compileSubtree, getTreeOutline } from "../../services/tree.service.js";
@@ -29,12 +31,15 @@ export function createAgentCompileHandler(deps: AgentCompileHandlerDeps) {
       qs["include_ids"] === undefined ? undefined : qs["include_ids"] === "true";
     const maxCharsRaw = qs["max_chars"] !== undefined ? parseInt(qs["max_chars"]) : undefined;
     const maxChars = maxCharsRaw !== undefined && !isNaN(maxCharsRaw) ? maxCharsRaw : undefined;
-    const result = await deps.compileSubtree(req.params.nodeId, depth, {
+    const options = {
       titlesOnly,
       includeIds,
       maxChars,
       limit: parsedLimit.value,
-    });
+    };
+    const result = req.branchCaller
+      ? await deps.compileSubtree(req.params.nodeId, depth, options, undefined, undefined, false, readDatabase(getDb(), req.branchCaller))
+      : await deps.compileSubtree(req.params.nodeId, depth, options);
     return { markdown: result.markdown };
   };
 }
@@ -76,8 +81,8 @@ export async function cardApiRoutes(app: FastifyInstance): Promise<void> {
   app.get(
     "/api/tree",
     { preHandler: [agentKeyPreHandler, validateRequestIds] },
-    async (_req, _reply) => {
-      return listChildren(null);
+    async (req, _reply) => {
+      return listChildren(null, readDatabase(getDb(), req.branchCaller));
     }
   );
 
@@ -93,7 +98,7 @@ export async function cardApiRoutes(app: FastifyInstance): Promise<void> {
     "/api/tree/:nodeId/children",
     { preHandler: [agentKeyPreHandler, validateRequestIds] },
     async (req, reply) => {
-      const children = await listChildren(req.params.nodeId);
+      const children = await listChildren(req.params.nodeId, readDatabase(getDb(), req.branchCaller));
       return children;
     }
   );

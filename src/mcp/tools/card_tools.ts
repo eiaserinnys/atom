@@ -1,3 +1,6 @@
+import { getDb } from "../../db/client.js";
+import { readDatabase } from "../../services/access/read-database.js";
+import type { BranchCaller } from "../../services/access/branch-access.js";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import {
@@ -13,7 +16,8 @@ import { cardNotFound, ConflictError, versionConflictMessage } from "../../servi
 import { uuidSchema } from "../uuid-schema.js";
 import { DRY_RUN_DESCRIPTION, deletionResultContent } from "./deletion-result.js";
 
-export function registerCardTools(server: McpServer, agentId: string): void {
+export function registerCardTools(server: McpServer, agentId: string, caller?: BranchCaller): void {
+  const readDb = () => readDatabase(getDb(), caller);
   // create_card
   server.tool(
     "create_card",
@@ -55,8 +59,8 @@ export function registerCardTools(server: McpServer, agentId: string): void {
     "Get a card by its card_id. Returns all card fields including title, content, tags, references, timestamps, and version. Pass the returned version as expected_version to update_card when another session may edit the same card.",
     { card_id: uuidSchema.describe("card_id (card content, shown as card: in compile_subtree output). Not a node_id.") },
     async ({ card_id }) => {
-      const card = await getCard(card_id);
-      if (!card) throw await cardNotFound(card_id);
+      const card = await getCard(card_id, readDb());
+      if (!card) throw await cardNotFound(card_id, readDb());
       return { content: [{ type: "text", text: JSON.stringify(card) }] };
     }
   );
@@ -97,8 +101,8 @@ export function registerCardTools(server: McpServer, agentId: string): void {
     },
     async ({ card_id, dry_run }) => {
       const dryRun = dry_run === true;
-      const summary = dryRun ? await previewCardDeletion(card_id) : await deleteCard(card_id);
-      if (!summary) throw await cardNotFound(card_id);
+      const summary = dryRun ? await previewCardDeletion(card_id, readDb()) : await deleteCard(card_id);
+      if (!summary) throw await cardNotFound(card_id, readDb());
       return deletionResultContent(summary, dryRun);
     }
   );
@@ -109,7 +113,7 @@ export function registerCardTools(server: McpServer, agentId: string): void {
     "Find all cards that reference this card in their references[] field. Returns an array of referencing cards with their full data. Useful for discovering related knowledge.",
     { card_id: uuidSchema.describe("card_id (card content, shown as card: in compile_subtree output) to find backlinks for. Not a node_id.") },
     async ({ card_id }) => {
-      const links = await getBacklinks(card_id);
+      const links = await getBacklinks(card_id, readDb());
       return { content: [{ type: "text", text: JSON.stringify(links) }] };
     }
   );

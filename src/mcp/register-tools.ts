@@ -1,3 +1,4 @@
+import type { BranchCaller } from "../services/access/branch-access.js";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { runConfiguredJevEvaluation } from "../services/jev-search/evaluate.js";
 import type { ExpansionToolDependencies } from "./tools/expansion_tools.js";
@@ -10,16 +11,17 @@ import { registerExpansionTools } from "./tools/expansion_tools.js";
 
 export interface RegisterAllToolsOptions {
   agentId: string;
+  caller?: BranchCaller;
   scope?: AgentScope;
   neighbors: ExpansionToolDependencies["neighbors"];
 }
 
 export function registerAllTools(
   server: McpServer,
-  { agentId, scope, neighbors }: RegisterAllToolsOptions
+  { agentId, scope, neighbors, caller }: RegisterAllToolsOptions
 ): void {
-  registerCardTools(server, agentId);
-  registerTreeTools(server, scope);
+  registerCardTools(server, agentId, caller);
+  registerTreeTools(server, scope, caller);
   registerSearchTools(server);
   registerBatchTools(server, agentId);
   registerExpansionTools(server, { neighbors, evaluate: runConfiguredJevEvaluation });

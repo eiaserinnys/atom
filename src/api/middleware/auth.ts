@@ -68,6 +68,9 @@ export async function authMiddleware(
     return;
   }
   req.jwtUser = toJwtUser(user, payload);
+  if (user.access_scope === "branches") {
+    req.branchCaller = { subject: "user", id: user.id, accessScope: "branches", canWrite: user.role !== "viewer" };
+  }
 
   if (
     user.role === 'viewer' &&

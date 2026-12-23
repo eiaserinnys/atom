@@ -314,6 +314,7 @@ export type AgentScope = 'read' | 'write';
 
 declare module 'fastify' {
   interface FastifyRequest {
+    branchCaller?: import("../services/access/branch-access.js").BranchCaller;
     agentScope?: AgentScope;
     /** agent_id of the x-api-key that authenticated the request (unset for JWT and OAuth bearer requests). */
     agentId?: string;

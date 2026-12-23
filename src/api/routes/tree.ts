@@ -1,3 +1,5 @@
+import { getDb } from "../../db/client.js";
+import { readDatabase } from "../../services/access/read-database.js";
 import type { FastifyInstance } from "fastify";
 import {
   getNode,
@@ -32,7 +34,7 @@ export async function treeRoutes(app: FastifyInstance): Promise<void> {
   // the flat root list (not a compiled tree). Depth-based tree compilation is
   // performed per-node via GET /tree/:nodeId/compile.
   app.get("/tree", async (req, reply) => {
-    return listChildren(null);
+    return listChildren(null, readDatabase(getDb(), req.branchCaller));
   });
 
   // GET /tree/outline — body-free structural outline (same handler as
@@ -47,15 +49,15 @@ export async function treeRoutes(app: FastifyInstance): Promise<void> {
       !cardIds.every((cardId) => typeof cardId === "string")) {
       return reply.code(400).send({ error: "card_ids must be an array of 1–200 strings" });
     }
-    return getCompileCardContents(cardIds);
+    return getCompileCardContents(cardIds, readDatabase(getDb(), req.branchCaller));
   });
 
   // GET /tree/:nodeId
   app.get<{ Params: { nodeId: string } }>(
     "/tree/:nodeId",
     async (req, reply) => {
-      const node = await getNode(req.params.nodeId);
-      if (!node) throw await nodeNotFound(req.params.nodeId);
+      const node = await getNode(req.params.nodeId, readDatabase(getDb(), req.branchCaller));
+      if (!node) throw await nodeNotFound(req.params.nodeId, "Node", readDatabase(getDb(), req.branchCaller));
       return node;
     }
   );
@@ -64,7 +66,7 @@ export async function treeRoutes(app: FastifyInstance): Promise<void> {
   app.get<{ Params: { nodeId: string } }>(
     "/tree/:nodeId/children",
     async (req, reply) => {
-      const children = await listChildren(req.params.nodeId);
+      const children = await listChildren(req.params.nodeId, readDatabase(getDb(), req.branchCaller));
       return children;
     }
   );
@@ -97,7 +99,7 @@ export async function treeRoutes(app: FastifyInstance): Promise<void> {
         maxChars: maxChars,
         excludeNodes: excludeNodes,
         limit: parsedLimit.value,
-      });
+      }, undefined, undefined, false, readDatabase(getDb(), req.branchCaller));
       return { markdown: result.markdown };
     }
   );
@@ -118,7 +120,8 @@ export async function treeRoutes(app: FastifyInstance): Promise<void> {
         {},
         resolveRefs,
         credentials,
-        req.jwtUser?.role === "admin" || req.jwtUser?.role === "editor"
+        !req.branchCaller && (req.jwtUser?.role === "admin" || req.jwtUser?.role === "editor"),
+        readDatabase(getDb(), req.branchCaller)
       );
       return result;
     }
@@ -138,7 +141,8 @@ export async function treeRoutes(app: FastifyInstance): Promise<void> {
         req.params.nodeId,
         depth,
         headChars,
-        { numbering: true, includeIds: true }
+        { numbering: true, includeIds: true },
+        undefined, undefined, false, readDatabase(getDb(), req.branchCaller)
       );
     }
   );
@@ -164,7 +168,8 @@ export async function treeRoutes(app: FastifyInstance): Promise<void> {
         {},
         resolveRefs,
         credentials,
-        req.jwtUser?.role === "admin" || req.jwtUser?.role === "editor"
+        !req.branchCaller && (req.jwtUser?.role === "admin" || req.jwtUser?.role === "editor"),
+        readDatabase(getDb(), req.branchCaller)
       );
     }
   );
@@ -180,7 +185,7 @@ export async function treeRoutes(app: FastifyInstance): Promise<void> {
         return reply.code(400).send({ error: "q must contain 1–200 characters" });
       }
       const depth = parseDepthQuery(qs["depth"]);
-      return findCompileSubtree(req.params.nodeId, depth, query);
+      return findCompileSubtree(req.params.nodeId, depth, query, readDatabase(getDb(), req.branchCaller));
     }
   );
 
@@ -244,8 +249,8 @@ export async function treeRoutes(app: FastifyInstance): Promise<void> {
   app.get<{ Params: { nodeId: string } }>(
     "/tree/:nodeId/delete-preview",
     async (req) => {
-      const preview = await previewNodeDeletion(req.params.nodeId);
-      if (!preview) throw await nodeNotFound(req.params.nodeId);
+      const preview = await previewNodeDeletion(req.params.nodeId, readDatabase(getDb(), req.branchCaller));
+      if (!preview) throw await nodeNotFound(req.params.nodeId, "Node", readDatabase(getDb(), req.branchCaller));
       return {
         target: preview.target,
         deleted_node_count: preview.deletedNodeCount,
