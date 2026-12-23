@@ -20,7 +20,7 @@ export type AtomPatchEvent =
   | { type: 'card:deleted'; cardId: string; nodeIds: string[]; parentNodeIds: (string | null)[]; actor: string | null }
   | { type: 'node:created'; nodeId: string; cardId: string; parentNodeId: string | null; node: TreeNodeData; actor: string | null }
   | { type: 'node:updated'; nodeId: string; node: TreeNodeData; actor: string | null }
-  | { type: 'node:deleted'; nodeId: string; cardId: string; parentNodeId: string | null; actor: string | null }
+  | { type: 'node:deleted'; nodeId: string; cardId?: string; parentNodeId?: string | null; actor?: string | null }
   | { type: 'node:moved'; nodeId: string; oldParentNodeId: string | null; newParentNodeId: string | null; node: TreeNodeData; affectedNodes: TreeNodeData[]; actor: string | null };
 
 export type AtomEvent =

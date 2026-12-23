@@ -1,3 +1,6 @@
+import { getDb } from "../../db/client.js";
+import { readDatabase } from "../access/read-database.js";
+import type { BranchCaller } from "../access/branch-access.js";
 import { randomUUID } from "node:crypto";
 import type { JevMeaningPayload, JevMeaningResponse, JevSearchInput, JevSearchObserver, JevSearchResponse, JevSearchStatus, JevSearchStopReason } from "../../shared/jev-search.js";
 import type { SearchFilters, SearchResult, TreeOutline, TreeNodeWithCard } from "../../shared/types.js";
@@ -292,7 +295,7 @@ export async function searchWithJev(rawInput: JevSearchInput, deps: JevSearchDep
   }
 }
 
-export async function runConfiguredJevSearch(input: JevSearchInput, signal?: AbortSignal, observer?: JevSearchObserver): Promise<JevSearchResponse> {
+export async function runConfiguredJevSearch(input: JevSearchInput, signal?: AbortSignal, observer?: JevSearchObserver, caller?: BranchCaller): Promise<JevSearchResponse> {
   let config;
   try { config = readJevServerConfig(); }
   catch (cause) {
@@ -300,7 +303,13 @@ export async function runConfiguredJevSearch(input: JevSearchInput, signal?: Abo
     throw cause;
   }
   const client = new JevClient(config.baseUrl, config.apiKey);
-  return searchWithJev(input, { getNode, getTreeOutline, searchCards, judge: client.judge.bind(client) }, signal, observer);
+  const db = readDatabase(getDb(), caller);
+  return searchWithJev(input, {
+    getNode: nodeId => getNode(nodeId, db),
+    getTreeOutline: (nodeId, depth, excerptChars) => getTreeOutline(nodeId, depth, excerptChars, db),
+    searchCards: filters => searchCards(filters, caller),
+    judge: client.judge.bind(client),
+  }, signal, observer);
 }
 
 function safeJevFailure(error: unknown): { code: string; message: string } {

@@ -1,3 +1,4 @@
+import type { BranchCaller } from "../../services/access/branch-access.js";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { normalizeSearchRootNodeId, searchCards } from "../../services/search.service.js";
 import { runConfiguredJevSearch } from "../../services/jev-search/service.js";
@@ -8,9 +9,9 @@ import type { SearchFilters, SearchResult, CardType } from "../../shared/types.j
 import { registerServiceErrors } from "../service-errors-http.js";
 
 export interface SearchHandlerDependencies {
-  searchCards(filters: SearchFilters): Promise<SearchResult[]>;
-  runJev(input: JevSearchInput, signal: AbortSignal, observer?: JevSearchObserver): Promise<JevSearchResponse>;
-  normalizeSearchRootNodeId?(rootNodeId: string | null | undefined): Promise<string | null | undefined>;
+  searchCards(filters: SearchFilters, caller?: BranchCaller): Promise<SearchResult[]>;
+  runJev(input: JevSearchInput, signal: AbortSignal, observer?: JevSearchObserver, caller?: BranchCaller): Promise<JevSearchResponse>;
+  normalizeSearchRootNodeId?(rootNodeId: string | null | undefined, caller?: BranchCaller): Promise<string | null | undefined>;
 }
 
 export async function searchRoutes(app: FastifyInstance): Promise<void> {
@@ -80,7 +81,7 @@ export function createSearchHandler(overrides: Partial<SearchHandlerDependencies
       strategy: strategy as SearchFilters["strategy"] | undefined,
     };
 
-    return deps.searchCards(filters);
+    return req.branchCaller ? deps.searchCards(filters, req.branchCaller) : deps.searchCards(filters);
   };
 }
 
@@ -122,7 +123,7 @@ async function handleJevSearch(req: FastifyRequest, reply: FastifyReply, deps: S
   let rootNodeId: string | null | undefined;
   try {
     rootNodeId = await normalizeJevRootNodeId(
-      deps.normalizeSearchRootNodeId ?? normalizeSearchRootNodeId,
+      nodeId => (deps.normalizeSearchRootNodeId ?? normalizeSearchRootNodeId)(nodeId, req.branchCaller),
       rootSnake.value ?? rootCamel.value ?? null
     );
   } catch (error) {
@@ -163,7 +164,9 @@ async function handleJevSearch(req: FastifyRequest, reply: FastifyReply, deps: S
     if (!reply.raw.destroyed) reply.raw.write(`event: ${event.event}\ndata: ${JSON.stringify(event.data)}\n\n`);
   } : undefined;
   try {
-    const response = await deps.runJev(input, controller.signal, observer);
+    const response = await (req.branchCaller
+      ? deps.runJev(input, controller.signal, observer, req.branchCaller)
+      : deps.runJev(input, controller.signal, observer));
     if (streaming) {
       reply.raw.end();
       return reply;

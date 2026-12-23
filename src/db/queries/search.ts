@@ -14,15 +14,16 @@ export { SearchQueryInputError };
 
 export async function searchByBm25(
   db: Queryable,
-  filters: SearchFilters
+  filters: SearchFilters,
+  scoped = false,
 ): Promise<SearchResult[]> {
   const dbType = getDb().dbType;
   let result;
 
   if (dbType === "sqlite") {
-    result = await searchSqlite(db, filters);
+    result = await searchSqlite(db, filters, scoped);
   } else {
-    result = await searchPostgres(db, filters);
+    result = await searchPostgres(db, filters, scoped);
   }
 
   return result.rows.map((row: Record<string, unknown>) => ({
@@ -45,7 +46,7 @@ const postgresRankExpression = `CASE
         ELSE ts_rank(c.fts_vector, tsq.q)
       END`;
 
-function buildPostgresQuery(filters: SearchFilters): { sql: string; params: unknown[] } {
+function buildPostgresQuery(filters: SearchFilters, scoped: boolean): { sql: string; params: unknown[] } {
   const params: unknown[] = [];
   let idx = 1;
 
@@ -108,7 +109,7 @@ function buildPostgresQuery(filters: SearchFilters): { sql: string; params: unkn
   const subtreeOccurrence = (cardIdRef: string) => `LEFT JOIN LATERAL (
       SELECT tn.id AS node_id, tn.is_symlink
       FROM tree_nodes tn
-      WHERE tn.card_id = ${cardIdRef} AND tn.id IN (SELECT id FROM subtree)
+      WHERE tn.card_id = ${cardIdRef} ${filters.root_node_id ? "AND tn.id IN (SELECT id FROM subtree)" : ""}
       ORDER BY tn.is_symlink ASC, tn.id ASC
       LIMIT 1
     ) selected_node ON TRUE`;
@@ -137,7 +138,7 @@ function buildPostgresQuery(filters: SearchFilters): { sql: string; params: unkn
 
   // Scoped search ranks and cuts to the top cards first so the per-card
   // occurrence, breadcrumb and headline work runs for `limit` cards only.
-  if (filters.root_node_id) {
+  if (filters.root_node_id || scoped) {
     const sql = `WITH RECURSIVE ${subtreeCte}tsq AS (
     SELECT to_tsquery('simple', $${queryIdx}) AS q, to_tsquery('simple', $${wholeQueryIdx}) AS whole_q
   ), top AS (
@@ -198,8 +199,8 @@ function buildPostgresQuery(filters: SearchFilters): { sql: string; params: unkn
   return { sql, params };
 }
 
-async function searchPostgres(db: Queryable, filters: SearchFilters) {
-  const { sql, params } = buildPostgresQuery(filters);
+async function searchPostgres(db: Queryable, filters: SearchFilters, scoped: boolean) {
+  const { sql, params } = buildPostgresQuery(filters, scoped);
   return db.query(sql, params);
 }
 
@@ -207,7 +208,7 @@ async function searchPostgres(db: Queryable, filters: SearchFilters) {
 // SQLite dynamic query builder
 // ---------------------------------------------------------------------------
 
-function buildSqliteQuery(filters: SearchFilters, ftsQueries: SearchMatchQueries): { sql: string; params: unknown[] } {
+function buildSqliteQuery(filters: SearchFilters, ftsQueries: SearchMatchQueries, scoped: boolean): { sql: string; params: unknown[] } {
   const params: unknown[] = [];
   let idx = 1;
 
@@ -227,12 +228,20 @@ function buildSqliteQuery(filters: SearchFilters, ftsQueries: SearchMatchQueries
 
   const hasPrefixOnlyMatches = ftsQueries.whole !== ftsQueries.prefix;
   let wholeRankJoin = "";
+  let wholeMatchCte = "";
   if (hasPrefixOnlyMatches) {
     const wholeIdx = idx++;
     params.push(ftsQueries.whole);
-    wholeRankJoin = `LEFT JOIN (
+    if (scoped) {
+      wholeMatchCte = `whole_matches AS MATERIALIZED (
+         SELECT rowid AS whole_rowid FROM cards_fts WHERE cards_fts MATCH $${wholeIdx}
+       ), `;
+      wholeRankJoin = "LEFT JOIN whole_matches ON whole_matches.whole_rowid = c.search_rowid";
+    } else {
+      wholeRankJoin = `LEFT JOIN (
          SELECT rowid AS whole_rowid, rank AS whole_rank FROM cards_fts WHERE cards_fts MATCH $${wholeIdx}
        ) whole_matches ON whole_matches.whole_rowid = c.rowid`;
+    }
   }
 
   // FTS query follows the CTE placeholder, when present.
@@ -281,10 +290,12 @@ function buildSqliteQuery(filters: SearchFilters, ftsQueries: SearchMatchQueries
   }
 
   if (filters.root_node_id) {
-    extraConditions.push(`EXISTS (
-      SELECT 1 FROM tree_nodes tn2
-      WHERE tn2.card_id = c.id AND tn2.id IN (SELECT id FROM subtree)
-    )`);
+    extraConditions.push(scoped
+      ? "c.id IN (SELECT card_id FROM tree_nodes WHERE id IN (SELECT id FROM subtree))"
+      : `EXISTS (
+          SELECT 1 FROM tree_nodes tn2
+          WHERE tn2.card_id = c.id AND tn2.id IN (SELECT id FROM subtree)
+        )`);
   }
 
   const whereExtra = extraConditions.length > 0
@@ -297,16 +308,42 @@ function buildSqliteQuery(filters: SearchFilters, ftsQueries: SearchMatchQueries
 
   const occurrenceFilter = filters.root_node_id
     ? "AND tn.id IN (SELECT id FROM subtree)"
-    : "AND tn.is_symlink = 0";
-  const occurrenceOrder = filters.root_node_id ? "ORDER BY tn.is_symlink ASC, tn.id ASC" : "";
+    : scoped ? "" : "AND tn.is_symlink = 0";
+  const occurrenceOrder = filters.root_node_id || scoped ? "ORDER BY tn.is_symlink ASC, tn.id ASC" : "";
   const nodeIdSelection = `(SELECT tn.id FROM tree_nodes tn WHERE tn.card_id = c.id ${occurrenceFilter} ${occurrenceOrder} LIMIT 1)`;
-  const isSymlinkSelection = filters.root_node_id
+  const isSymlinkSelection = filters.root_node_id || scoped
     ? `(SELECT tn.is_symlink FROM tree_nodes tn WHERE tn.card_id = c.id ${occurrenceFilter} ${occurrenceOrder} LIMIT 1)`
     : "0";
 
   const orderBy = hasPrefixOnlyMatches
     ? "(whole_matches.whole_rank IS NULL) ASC, COALESCE(whole_matches.whole_rank, rank) ASC"
     : "rank";
+
+  if (scoped) {
+    // FTS5 highlight uses the index's token and phrase matches. Each matching
+    // span adds one character, so this score depends only on the visible card.
+    const matches = (column: number, field: string) =>
+      `(COALESCE(length(highlight(cards_fts, ${column}, '+', '')), 0) - length(COALESCE(c.${field}, '')))`;
+    const relevance = `(3.0 * ${matches(0, "title")} + ${matches(1, "content")} + ${matches(2, "tags")})
+      / (80 + length(c.title) + length(COALESCE(c.content, '')) + length(COALESCE(c.tags, '')))`;
+    const wholeMatch = hasPrefixOnlyMatches ? "(whole_matches.whole_rowid IS NOT NULL)" : "1";
+    const sql = `${subtreeCte ? subtreeCte.trimEnd() + "," : "WITH"} ${wholeMatchCte}top AS MATERIALIZED (
+       SELECT c.id, c.title, c.card_type, ${wholeMatch} AS whole_match,
+              ${relevance} AS relevance,
+              snippet(cards_fts, -1, '<b>', '</b>', '...', 20) AS snippet
+       FROM cards_fts
+       CROSS JOIN cards c ON c.search_rowid = cards_fts.rowid
+       ${wholeRankJoin}
+       WHERE cards_fts MATCH $${matchIdx}${whereExtra}
+       ORDER BY whole_match DESC, relevance DESC, c.id ASC
+       LIMIT $${limitIdx}
+     )
+     SELECT c.id AS card_id, ${nodeIdSelection} AS node_id, c.title, c.card_type,
+            ${isSymlinkSelection} AS is_symlink, c.snippet
+     FROM top c
+     ORDER BY c.whole_match DESC, c.relevance DESC, c.id ASC`;
+    return { sql, params };
+  }
 
   const sql = `${subtreeCte}SELECT
          c.id AS card_id,
@@ -325,11 +362,11 @@ function buildSqliteQuery(filters: SearchFilters, ftsQueries: SearchMatchQueries
   return { sql, params };
 }
 
-async function searchSqlite(db: Queryable, filters: SearchFilters) {
+async function searchSqlite(db: Queryable, filters: SearchFilters, scoped: boolean) {
   const ftsQueries = buildSqliteFtsQueries(filters.query);
   if (ftsQueries === null) return { rows: [] };
 
-  const { sql, params } = buildSqliteQuery(filters, ftsQueries);
+  const { sql, params } = buildSqliteQuery(filters, ftsQueries, scoped);
   let result;
   try {
     result = await db.query(sql, params);

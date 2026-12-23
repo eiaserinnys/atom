@@ -1,10 +1,11 @@
+import type { BranchCaller } from "../../services/access/branch-access.js";
 import type { FastifyError, FastifyPluginAsync, FastifyReply, FastifyRequest } from "fastify";
 import { requireRole } from "../config/policy.js";
 import { runConfiguredJevEvaluation, JevEvaluationRequestError } from "../../services/jev-search/evaluate.js";
 import type { JevEvaluationInput, JevEvaluationResponse } from "../../shared/visual-search.js";
 
 export interface SearchEvaluateHandlerDependencies {
-  evaluate(input: JevEvaluationInput, signal: AbortSignal): Promise<JevEvaluationResponse>;
+  evaluate(input: JevEvaluationInput, signal: AbortSignal, caller?: BranchCaller): Promise<JevEvaluationResponse>;
 }
 
 export function createSearchEvaluateRoutes(overrides: Partial<SearchEvaluateHandlerDependencies> = {}): FastifyPluginAsync {
@@ -25,7 +26,10 @@ export function createSearchEvaluateRoutes(overrides: Partial<SearchEvaluateHand
       };
       reply.raw.once("close", onResponseClose);
       try {
-        return await deps.evaluate(request.body as JevEvaluationInput, controller.signal);
+        const input = request.body as JevEvaluationInput;
+        return await (request.branchCaller
+          ? deps.evaluate(input, controller.signal, request.branchCaller)
+          : deps.evaluate(input, controller.signal));
       } catch (cause) {
         if (cause instanceof JevEvaluationRequestError) {
           return reply.code(cause.statusCode).send({

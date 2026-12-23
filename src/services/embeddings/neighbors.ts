@@ -1,3 +1,5 @@
+import type { BranchCaller } from "../access/branch-access.js";
+import { readDatabase } from "../access/read-database.js";
 import type { DatabaseAdapter } from "../../db/adapter.js";
 import { getNeighborCardRows, getNeighborPathRows } from "../../db/queries/embedding-neighbors.js";
 import { countIndexEmbeddings, listCurrentEligibleVersions, listIndexEmbeddings } from "../../db/queries/embeddings.js";
@@ -14,7 +16,7 @@ export type NeighborServiceResult =
   | { statusCode: 400 | 404 | 409 | 422 | 503; body: { error: { code: string; message?: string; reason?: string }; key_configured?: boolean } };
 
 export interface NeighborService {
-  get(cardId: string, limit: number): Promise<NeighborServiceResult>;
+  get(cardId: string, limit: number, caller?: BranchCaller): Promise<NeighborServiceResult>;
   waitForLoad(): Promise<void>;
 }
 
@@ -32,19 +34,20 @@ export function createNeighborService(db: DatabaseAdapter, index: FlatEmbeddingI
     }
   }
 
-  async function get(cardId: string, limit: number): Promise<NeighborServiceResult> {
-    const sourceCard = await db.query(
+  async function get(cardId: string, limit: number, caller?: BranchCaller): Promise<NeighborServiceResult> {
+    const scopedDb = readDatabase(db, caller);
+    const sourceCard = await scopedDb.query(
       `SELECT id AS card_id, card_type, title, content, version,
               (TRIM(COALESCE(content, '')) <> '') AS has_content
        FROM cards WHERE id = $1`,
       [cardId]
     );
     const card = sourceCard.rows[0];
-    if (!card) return { statusCode: 404, body: { error: { code: "CARD_NOT_FOUND", message: (await cardNotFound(cardId, db)).message } } };
+    if (!card) return { statusCode: 404, body: { error: { code: "CARD_NOT_FOUND", message: (await cardNotFound(cardId, scopedDb)).message } } };
     if (!Boolean(card["has_content"])) {
       return { statusCode: 422, body: { error: { code: "CARD_NOT_EMBEDDABLE" } } };
     }
-    const canonical = await db.query(
+    const canonical = await scopedDb.query(
       `SELECT id FROM tree_nodes WHERE card_id = $1 AND is_symlink = FALSE ORDER BY created_at, id LIMIT 1`,
       [cardId]
     );
@@ -66,7 +69,7 @@ export function createNeighborService(db: DatabaseAdapter, index: FlatEmbeddingI
 
     const [keyMetadata, currentVersions] = await Promise.all([
       getOpenAIKeyMetadata(db),
-      listCurrentEligibleVersions(db),
+      listCurrentEligibleVersions(scopedDb),
     ]);
     const currentVersion = currentVersions.get(cardId);
     const sourceVector = index.vectorFor(cardId);
@@ -80,8 +83,8 @@ export function createNeighborService(db: DatabaseAdapter, index: FlatEmbeddingI
     const scores = index.nearest(sourceVector, cardId, currentVersions, limit);
     const cardIds = [cardId, ...scores.map(row => row.cardId)];
     const [cards, pathRows] = await Promise.all([
-      getNeighborCardRows(db, cardIds),
-      getNeighborPathRows(db, cardIds),
+      getNeighborCardRows(scopedDb, cardIds),
+      getNeighborPathRows(scopedDb, cardIds),
     ]);
     const cardById = new Map(cards.map(row => [row.card_id, row]));
     const paths = new Map<string, NeighborPathEntry[]>();

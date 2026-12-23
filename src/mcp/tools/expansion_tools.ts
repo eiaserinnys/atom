@@ -1,3 +1,4 @@
+import type { BranchCaller } from "../../services/access/branch-access.js";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import type { NeighborService, NeighborServiceResult } from "../../services/embeddings/neighbors.js";
@@ -12,7 +13,7 @@ export interface ExpansionToolDependencies {
   evaluate(input: JevEvaluationInput, signal?: AbortSignal): Promise<JevEvaluationResponse>;
 }
 
-export function registerExpansionTools(server: McpServer, overrides: Partial<ExpansionToolDependencies> & Pick<ExpansionToolDependencies, "neighbors">): void {
+export function registerExpansionTools(server: McpServer, overrides: Partial<ExpansionToolDependencies> & Pick<ExpansionToolDependencies, "neighbors">, caller?: BranchCaller): void {
   const deps: ExpansionToolDependencies = {
     evaluate: runConfiguredJevEvaluation,
     ...overrides,
@@ -28,7 +29,10 @@ export function registerExpansionTools(server: McpServer, overrides: Partial<Exp
     async ({ card_id, limit }) => {
       if (!deps.neighbors) return toolError("NEIGHBORS_HTTP_ONLY", "Use get_card_neighbors through the HTTP MCP endpoint.");
       try {
-        const result = await deps.neighbors.get(card_id, limit ?? EMBEDDING_POLICY.neighborsDefaultLimit);
+        const effectiveLimit = limit ?? EMBEDDING_POLICY.neighborsDefaultLimit;
+        const result = await (caller
+          ? deps.neighbors.get(card_id, effectiveLimit, caller)
+          : deps.neighbors.get(card_id, effectiveLimit));
         if (result.statusCode === 200 || result.statusCode === 202) return toolSuccess(result.body);
         return neighborError(result);
       } catch {

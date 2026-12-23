@@ -1,3 +1,5 @@
+import { readDatabase } from "./access/read-database.js";
+import type { BranchCaller } from "./access/branch-access.js";
 import { getDb } from "../db/client.js";
 import { searchByBm25 } from "../db/queries/search.js";
 import { resolveWriteParentNodeId } from "./tree-parent.js";
@@ -47,27 +49,28 @@ const DOMAIN_SYNONYMS: Array<[RegExp, string[]]> = [
 ];
 
 export async function searchCards(
-  filters: SearchFilters
+  filters: SearchFilters,
+  caller?: BranchCaller,
 ): Promise<SearchResult[]> {
-  const db = getDb();
-  const rootNodeId = await normalizeSearchRootNodeId(filters.root_node_id);
+  const db = readDatabase(getDb(), caller);
+  const rootNodeId = await normalizeSearchRootNodeId(filters.root_node_id, caller);
   const normalizedFilters = rootNodeId === filters.root_node_id ? filters : {
     ...filters,
     root_node_id: rootNodeId ?? undefined,
   };
-  const strictResults = await searchByBm25(db, normalizedFilters);
-  const rootNode = rootNodeId ? await getNode(rootNodeId) : null;
+  const strictResults = await searchByBm25(db, normalizedFilters, caller?.accessScope === "branches");
+  const rootNode = rootNodeId ? await getNode(rootNodeId, db) : null;
   const scopedStrictResults = trimResultsToScope(strictResults, rootNode?.card.title);
   if (scopedStrictResults.length > 0 || normalizedFilters.strategy === "strict") {
     return scopedStrictResults;
   }
 
   for (const fallback of buildTaggedFallbackQueries(normalizedFilters.query)) {
-    const fallbackResults = await searchByBm25(getDb(), {
+    const fallbackResults = await searchByBm25(db, {
       ...normalizedFilters,
       query: fallback.query,
       strategy: "strict",
-    });
+    }, caller?.accessScope === "branches");
 
     if (fallbackResults.length > 0) {
       return trimResultsToScope(fallbackResults, rootNode?.card.title)
@@ -79,11 +82,12 @@ export async function searchCards(
 }
 
 export async function normalizeSearchRootNodeId(
-  rootNodeId: string | null | undefined
+  rootNodeId: string | null | undefined,
+  caller?: BranchCaller,
 ): Promise<string | null | undefined> {
   if (rootNodeId == null) return rootNodeId;
   assertUuid("root_node_id", rootNodeId);
-  return resolveWriteParentNodeId(getDb(), rootNodeId, "Node");
+  return resolveWriteParentNodeId(readDatabase(getDb(), caller), rootNodeId, "Node");
 }
 
 function trimResultsToScope(results: SearchResult[], rootTitle: string | undefined): SearchResult[] {

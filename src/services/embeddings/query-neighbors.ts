@@ -1,3 +1,5 @@
+import type { BranchCaller } from "../access/branch-access.js";
+import { readDatabase } from "../access/read-database.js";
 import type { DatabaseAdapter } from "../../db/adapter.js";
 import { getNeighborCardRows, getNeighborPathRows } from "../../db/queries/embedding-neighbors.js";
 import { countIndexEmbeddings, listCurrentEligibleVersions, listIndexEmbeddings } from "../../db/queries/embeddings.js";
@@ -20,7 +22,7 @@ export type QueryNeighborServiceResult =
   | { statusCode: 504; body: { error: { code: "OPENAI_NETWORK" } } };
 
 export interface QueryNeighborService {
-  expand(input: QueryExpansionInput, signal: AbortSignal): Promise<QueryNeighborServiceResult>;
+  expand(input: QueryExpansionInput, signal: AbortSignal, caller?: BranchCaller): Promise<QueryNeighborServiceResult>;
 }
 
 export interface QueryNeighborServiceOptions {
@@ -49,7 +51,7 @@ export function createQueryNeighborService({ db, index, fetcher = fetch }: Query
     }
   }
 
-  async function expand(input: QueryExpansionInput, signal: AbortSignal): Promise<QueryNeighborServiceResult> {
+  async function expand(input: QueryExpansionInput, signal: AbortSignal, caller?: BranchCaller): Promise<QueryNeighborServiceResult> {
     if (index.status === "unloaded") {
       if (loadFailed) {
         loadFailed = false;
@@ -62,12 +64,13 @@ export function createQueryNeighborService({ db, index, fetcher = fetch }: Query
     }
     if (index.status === "loading") return LOADING_RESULT;
 
+    const scopedDb = readDatabase(db, caller);
     let apiKey: string | null;
     let currentVersions: Map<string, number>;
     try {
       [apiKey, currentVersions] = await Promise.all([
         getOpenAIKeyForWorker(db),
-        listCurrentEligibleVersions(db),
+        listCurrentEligibleVersions(scopedDb),
       ]);
     } catch {
       return { statusCode: 503, body: { error: { code: "INDEX_UNAVAILABLE" } } };
@@ -123,8 +126,8 @@ export function createQueryNeighborService({ db, index, fetcher = fetch }: Query
       );
       const cardIds = scores.map(row => row.cardId);
       const [cards, pathRows] = await Promise.all([
-        getNeighborCardRows(db, cardIds),
-        getNeighborPathRows(db, cardIds),
+        getNeighborCardRows(scopedDb, cardIds),
+        getNeighborPathRows(scopedDb, cardIds),
       ]);
       const cardById = new Map(cards.map(row => [row.card_id, row]));
       const paths = new Map<string, Array<{ node_id: string; title: string }>>();

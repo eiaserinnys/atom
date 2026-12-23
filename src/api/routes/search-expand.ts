@@ -52,7 +52,10 @@ export function createSearchExpandRoutes(service: QueryNeighborService): Fastify
       };
       reply.raw.once("close", onClose);
       try {
-        const result = await service.expand({ query, exclude_card_ids: excludeCardIds, limit }, controller.signal);
+        const input = { query, exclude_card_ids: excludeCardIds, limit };
+        const result = await (request.branchCaller
+          ? service.expand(input, controller.signal, request.branchCaller)
+          : service.expand(input, controller.signal));
         if (result.statusCode === 202) reply.header("Retry-After", "1");
         if (result.statusCode === 429 && "retryAfterMs" in result && result.retryAfterMs !== null) {
           reply.header("Retry-After", String(Math.ceil(result.retryAfterMs / 1000)));

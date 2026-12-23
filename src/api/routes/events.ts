@@ -5,6 +5,10 @@ import { resolveAllowedCorsOrigin } from "../page_access.js";
 import { decodeJwt } from "jose";
 import { getDb } from "../../db/client.js";
 import { findUserById } from "../../db/queries/users.js";
+import { selectCardById } from "../../db/queries/cards.js";
+import type { Queryable } from "../../db/queryable.js";
+import { readDatabase } from "../../services/access/read-database.js";
+import { getNode } from "../../services/tree.service.js";
 import { extractAuthToken } from "./auth_helpers.js";
 
 // SSE comment lines keep idle connections alive through proxies and client read timeouts.
@@ -14,6 +18,38 @@ const userConnections = new Map<string, Set<() => void>>();
 
 export function closeUserEventConnections(userId: string): void {
   for (const close of userConnections.get(userId) ?? []) close();
+}
+
+async function visibleNodes(db: Queryable): Promise<Set<string>> {
+  const { rows } = await db.query<{ id: string }>("SELECT id FROM tree_nodes");
+  return new Set(rows.map(row => row.id));
+}
+
+async function scopedPatch(event: Exclude<AtomEvent, { type: "batch:completed" }>, db: Queryable, visible: ReadonlySet<string>) {
+  switch (event.type) {
+    case "card:deleted":
+    case "node:deleted":
+      return null; // Removals come from the difference between visibility sets.
+    case "card:updated": {
+      const data = await selectCardById(db, event.cardId);
+      return data && { ...event, data };
+    }
+    default: {
+      const node = await getNode(event.nodeId, db);
+      if (!node) return null;
+      if (event.type === "node:updated") return { ...event, node };
+      if (event.type === "node:moved") {
+        const affectedNodes = await Promise.all(event.affectedNodes.map(item => getNode(item.id, db)));
+        return { ...event, node, newParentNodeId: node.parent_node_id,
+          oldParentNodeId: event.oldParentNodeId && visible.has(event.oldParentNodeId) ? event.oldParentNodeId : null,
+          affectedNodes: affectedNodes.filter(item => item !== null) };
+      }
+      if (event.type === "card:created") {
+        return { ...event, node, parentNodeId: node.parent_node_id, data: node.card };
+      }
+      return { ...event, node, parentNodeId: node.parent_node_id };
+    }
+  }
 }
 
 export async function eventsRoutes(app: FastifyInstance): Promise<void> {
@@ -34,6 +70,7 @@ export async function eventsRoutes(app: FastifyInstance): Promise<void> {
       reply.raw.setHeader("Access-Control-Allow-Origin", allowedOrigin);
       reply.raw.setHeader("Access-Control-Allow-Credentials", "true");
     }
+    let visible = req.branchCaller ? await visibleNodes(readDatabase(getDb(), req.branchCaller)) : undefined;
     reply.raw.flushHeaders();
 
     // Keep connection open — Fastify will not auto-end the response
@@ -59,6 +96,9 @@ export async function eventsRoutes(app: FastifyInstance): Promise<void> {
         resolve();
       };
 
+      const write = (event: object) => {
+        if (!closed) reply.raw.write(`data: ${JSON.stringify(event)}\n\n`);
+      };
       const send = async (event: AtomEvent) => {
         if (closed) return;
         if (authenticatedUserId) {
@@ -68,8 +108,36 @@ export async function eventsRoutes(app: FastifyInstance): Promise<void> {
             close();
             return;
           }
+          if (user.access_scope === "branches") {
+            const db = readDatabase(getDb(), {
+              subject: "user", id: user.id, accessScope: "branches", canWrite: user.role !== "viewer",
+            });
+            const next = await visibleNodes(db);
+            const patches = event.type === "batch:completed" ? event.patches : [event];
+            // A whole-tree stream needs a baseline only when its scope narrows.
+            // Include placements deleted by the triggering event.
+            if (!visible) {
+              visible = await visibleNodes(getDb());
+              for (const patch of patches) {
+                if (patch.type === "node:deleted") visible.add(patch.nodeId);
+                if (patch.type === "card:deleted") {
+                  for (const nodeId of patch.nodeIds) visible.add(nodeId);
+                }
+              }
+            }
+            for (const nodeId of visible) {
+              if (!next.has(nodeId)) write({ type: "node:deleted", nodeId });
+            }
+            visible = next;
+            for (const patch of patches) {
+              const scoped = await scopedPatch(patch, db, next);
+              if (scoped) write(scoped);
+            }
+            return;
+          }
+          visible = undefined;
         }
-        reply.raw.write(`data: ${JSON.stringify(event)}\n\n`);
+        write(event);
       };
       const listener = (event: AtomEvent) => {
         // Preserve event order while each authenticated delivery checks storage.

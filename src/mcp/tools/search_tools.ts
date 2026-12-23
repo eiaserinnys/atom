@@ -1,3 +1,4 @@
+import type { BranchCaller } from "../../services/access/branch-access.js";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import { SearchQueryInputError } from "../../db/queries/search.js";
@@ -10,15 +11,15 @@ import type { SearchFilters, SearchResult } from "../../shared/types.js";
 import { uuidSchema } from "../uuid-schema.js";
 
 export interface SearchToolDependencies {
-  searchCards(filters: SearchFilters): Promise<SearchResult[]>;
+  searchCards(filters: SearchFilters, caller?: BranchCaller): Promise<SearchResult[]>;
   runJev(input: JevSearchInput, signal?: AbortSignal): Promise<JevSearchResponse>;
-  normalizeSearchRootNodeId?(rootNodeId: string | null | undefined): Promise<string | null | undefined>;
+  normalizeSearchRootNodeId?(rootNodeId: string | null | undefined, caller?: BranchCaller): Promise<string | null | undefined>;
 }
 
-export function registerSearchTools(server: McpServer, overrides: Partial<SearchToolDependencies> = {}): void {
+export function registerSearchTools(server: McpServer, overrides: Partial<SearchToolDependencies> = {}, caller?: BranchCaller): void {
   const deps: SearchToolDependencies = {
     searchCards,
-    runJev: runConfiguredJevSearch,
+    runJev: (input, signal) => runConfiguredJevSearch(input, signal, undefined, caller),
     normalizeSearchRootNodeId,
     ...overrides,
   };
@@ -51,7 +52,7 @@ export function registerSearchTools(server: McpServer, overrides: Partial<Search
         if (context !== undefined) return toolError("JEV_CONTEXT_REQUIRES_JEV", "Context fields require engine=jev.");
         if (exhaustive !== undefined || include_trace !== undefined) return toolError("JEV_OPTIONS_REQUIRE_JEV", "Jev options require engine=jev.");
         try {
-          const results = await deps.searchCards(searchFilters);
+          const results = await (caller ? deps.searchCards(searchFilters, caller) : deps.searchCards(searchFilters));
           return { content: [{ type: "text", text: JSON.stringify(results) }] };
         } catch (error) {
           if (error instanceof SearchQueryInputError) return toolError(error.code, error.message);
@@ -65,7 +66,7 @@ export function registerSearchTools(server: McpServer, overrides: Partial<Search
       }
       try {
         const rootNodeId = await normalizeJevRootNodeId(
-          deps.normalizeSearchRootNodeId ?? normalizeSearchRootNodeId,
+          nodeId => (deps.normalizeSearchRootNodeId ?? normalizeSearchRootNodeId)(nodeId, caller),
           filters.root_node_id
         );
         const input: JevSearchInput = {

@@ -1,4 +1,7 @@
+import { readDatabase } from "../access/read-database.js";
+import type { BranchCaller } from "../access/branch-access.js";
 import { randomUUID } from "node:crypto";
+import type { Queryable } from "../../db/queryable.js";
 import { getDb } from "../../db/client.js";
 import { selectCanonicalEvaluationNodeId } from "../../db/queries/visual-search-evaluation.js";
 import { selectCardById } from "../../db/queries/cards.js";
@@ -156,10 +159,10 @@ export async function evaluateJevCards(
   }
 }
 
-export async function runConfiguredJevEvaluation(input: JevEvaluationInput, signal?: AbortSignal): Promise<JevEvaluationResponse> {
+export async function runConfiguredJevEvaluation(input: JevEvaluationInput, signal?: AbortSignal, caller?: BranchCaller): Promise<JevEvaluationResponse> {
   let client: JevClient | null = null;
   return evaluateJevCards(input, {
-    loadCandidates: loadEvaluationCandidates,
+    loadCandidates: (ids, callSignal) => loadEvaluationCandidates(ids, callSignal, caller),
     prepareJudge: () => {
       const config = readJevServerConfig();
       client = new JevClient(config.baseUrl, config.apiKey);
@@ -174,8 +177,9 @@ export async function runConfiguredJevEvaluation(input: JevEvaluationInput, sign
 export async function loadEvaluationCandidates(
   cardIds: string[],
   signal: AbortSignal,
+  caller?: BranchCaller,
 ): Promise<{ candidates: JevEvaluationCandidate[]; skipped: Array<{ card_id: string; reason: JevEvaluationSkipReason }> }> {
-  const db = getDb();
+  const db = readDatabase(getDb(), caller);
   const candidates: JevEvaluationCandidate[] = [];
   const skipped: Array<{ card_id: string; reason: JevEvaluationSkipReason }> = [];
   const nodeCache = new Map<string, TreeNodeWithCard | null>();
@@ -183,7 +187,7 @@ export async function loadEvaluationCandidates(
   const readNode = async (nodeId: string): Promise<TreeNodeWithCard | null> => {
     if (signal.aborted) throw new EvaluationAbortedError();
     if (nodeCache.has(nodeId)) return nodeCache.get(nodeId) ?? null;
-    const node = await getNode(nodeId);
+    const node = await getNode(nodeId, db);
     if (signal.aborted) throw new EvaluationAbortedError();
     nodeCache.set(nodeId, node);
     return node;
@@ -285,7 +289,7 @@ function evaluationFailure(cause: unknown, timedOut: boolean, signal: AbortSigna
 
 class EvaluationAbortedError extends Error {}
 
-async function currentSkipReason(db: ReturnType<typeof getDb>, cardId: string, signal: AbortSignal): Promise<JevEvaluationSkipReason> {
+async function currentSkipReason(db: Queryable, cardId: string, signal: AbortSignal): Promise<JevEvaluationSkipReason> {
   if (signal.aborted) throw new EvaluationAbortedError();
   const current = await selectCardById(db, cardId);
   if (signal.aborted) throw new EvaluationAbortedError();
