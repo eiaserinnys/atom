@@ -33,14 +33,16 @@ export function branchAccessSql(caller: BranchCaller) {
       SELECT g.node_id, 'everyone', NULL, g.level
       FROM branch_grants g WHERE g.everyone
     ),
-    inherited_grants(node_id, subject_kind, subject_id, level, distance) AS (
+    inherited_grants(node_id, subject_kind, subject_id, level, distance, visited) AS (
       SELECT node_id, subject_kind, subject_id,
              CASE level WHEN 'write' THEN ${caller.canWrite ? 2 : 1} WHEN 'read' THEN 1 ELSE 0 END,
-             0
+             0, '|' || CAST(node_id AS TEXT) || '|'
       FROM applicable_grants
       UNION ALL
-      SELECT child.id, g.subject_kind, g.subject_id, g.level, g.distance + 1
+      SELECT child.id, g.subject_kind, g.subject_id, g.level, g.distance + 1,
+             g.visited || CAST(child.id AS TEXT) || '|'
       FROM inherited_grants g JOIN tree_nodes child ON child.parent_node_id = g.node_id
+      WHERE g.visited NOT LIKE '%|' || CAST(child.id AS TEXT) || '|%'
     ),
     ranked_grants AS (
       SELECT node_id, level, ROW_NUMBER() OVER (
@@ -58,11 +60,14 @@ export function branchAccessSql(caller: BranchCaller) {
       JOIN node_grants g ON g.node_id = n.id
       WHERE n.is_symlink = FALSE
     ),
+    readable_card_grants AS (
+      SELECT card_id, MAX(level) AS level FROM readable_homes GROUP BY card_id
+    ),
     readable_placements AS (
       SELECT id, level FROM readable_homes
       UNION ALL
       SELECT link.id, home.level FROM tree_nodes link
-      JOIN readable_homes home ON home.card_id = link.card_id
+      JOIN readable_card_grants home ON home.card_id = link.card_id
       WHERE link.is_symlink = TRUE AND (
         link.parent_node_id IS NULL OR EXISTS (
           SELECT 1 FROM readable_homes parent WHERE parent.id = link.parent_node_id

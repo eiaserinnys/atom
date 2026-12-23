@@ -22,7 +22,7 @@ export function registerAllTools(
 ): void {
   registerCardTools(server, agentId, caller);
   registerTreeTools(server, scope, caller);
-  registerSearchTools(server);
+  registerSearchTools(server, {}, caller);
   registerBatchTools(server, agentId);
-  registerExpansionTools(server, { neighbors, evaluate: runConfiguredJevEvaluation });
+  registerExpansionTools(server, { neighbors, evaluate: (input, signal) => runConfiguredJevEvaluation(input, signal, caller) }, caller);
 }

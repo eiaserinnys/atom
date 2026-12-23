@@ -90,7 +90,7 @@ function patchKnownChildrenQueries(queryClient: QueryClient, event: AtomPatchEve
       parentNodeIds.add(event.node.parent_node_id);
       break;
     case 'node:deleted':
-      parentNodeIds.add(event.parentNodeId);
+      if (event.parentNodeId !== undefined) parentNodeIds.add(event.parentNodeId);
       break;
     case 'node:moved':
       parentNodeIds.add(event.oldParentNodeId);
@@ -123,7 +123,7 @@ function patchAllCachedChildrenQueries(queryClient: QueryClient, event: AtomPatc
 }
 
 function patchChildrenCaches(queryClient: QueryClient, event: AtomPatchEvent): void {
-  if (event.type === 'card:updated') {
+  if (event.type === 'card:updated' || (event.type === 'node:deleted' && event.parentNodeId === undefined)) {
     patchAllCachedChildrenQueries(queryClient, event);
     return;
   }
@@ -304,13 +304,16 @@ export function applyAtomEventToCache(
       invalidateCompile(queryClient, payload, selectedNodeId);
       break;
 
-    case 'node:deleted':
+    case 'node:deleted': {
+      const parentNodeId = payload.parentNodeId ?? queryClient.getQueryData<TreeNodeData>(nodeQueryKey(payload.nodeId))?.parent_node_id
+        ?? findNode(queryClient.getQueryData<TreeNodeData[]>(rootTreeQueryKey()) ?? [], payload.nodeId)?.parent_node_id;
       patchTreeCollectionCaches(queryClient, payload);
       patchChildrenCaches(queryClient, payload);
-      syncAffectedParentChildCounts(queryClient, payload);
+      syncAffectedParentChildCounts(queryClient, { ...payload, parentNodeId });
       patchNodeCaches(queryClient, payload);
       invalidateCompile(queryClient, payload, selectedNodeId);
       break;
+    }
 
     case 'node:moved':
       patchNodeCaches(queryClient, payload);

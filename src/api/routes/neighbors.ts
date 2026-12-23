@@ -16,7 +16,9 @@ export function createNeighborsRoutes(service: NeighborService): FastifyPluginAs
         return reply.code(400).send({ error: { code: "NEIGHBOR_LIMIT_INVALID" } });
       }
       try {
-        const result = await service.get(cardId, limit);
+        const result = await (request.branchCaller
+          ? service.get(cardId, limit, request.branchCaller)
+          : service.get(cardId, limit));
         if (result.statusCode === 202) reply.header("Retry-After", "1");
         return reply.code(result.statusCode).send(result.body);
       } catch {
