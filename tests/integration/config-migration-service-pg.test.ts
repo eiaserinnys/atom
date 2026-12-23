@@ -275,3 +275,43 @@ it("rolls back the seed replacement and all copies when a later row fails", asyn
   expect(fs.existsSync(sqlitePath)).toBe(true);
   expect(fs.existsSync(sqlitePath + ".deprecated")).toBe(false);
 });
+
+it("carries branch permissions, identities, creators, move requests and history", async () => {
+  const id = "50000000-0000-4000-8000-000000000001";
+  const source = new Database(sqlitePath);
+  try {
+    source.prepare("UPDATE agents SET access_scope = 'branches' WHERE id = ?").run(agentId);
+    source.prepare("INSERT INTO groups (id, name) VALUES (?, 'Editors')").run(id);
+    source.prepare("INSERT INTO group_members (group_id, user_id) VALUES (?, ?)").run(id, sourceUser);
+    source.prepare("INSERT INTO branch_grants (id, node_id, key_id, level) VALUES (?, ?, ?, 'write')").run(id, nodeId, agentId);
+    source.prepare("INSERT INTO user_identities (issuer, subject, user_id, confirmed) VALUES ('test', 'account', ?, 1)").run(sourceUser);
+    source.prepare("UPDATE cards SET created_by_user_id = ?, created_by_key_id = ? WHERE id = ?").run(sourceUser, agentId, cardId);
+    source.prepare("INSERT INTO move_requests (id, node_id, requested_by_key_id) VALUES (?, ?, ?)").run(id, nodeId, agentId);
+    source.prepare("INSERT INTO history_entries (id, kind, action, result, user_id, user_name, key_id, key_name, node_id, detail) VALUES (?, 'permission', 'grant', 'ok', ?, 'Source admin', ?, 'Source key', ?, 'Added write grant')").run(id, sourceUser, agentId, nodeId);
+  } finally {
+    source.close();
+  }
+
+  const pg = getIntegrationTestPool();
+  try {
+    expect(await migrate()).toEqual({ ok: true });
+    expect((await pg.query("SELECT access_scope FROM agents WHERE id = $1", [agentId])).rows)
+      .toEqual([{ access_scope: "branches" }]);
+    expect((await pg.query("SELECT name, user_id FROM groups JOIN group_members ON group_id = id WHERE id = $1", [id])).rows)
+      .toEqual([{ name: "Editors", user_id: sourceUser }]);
+    expect((await pg.query("SELECT node_id, key_id, level, everyone FROM branch_grants WHERE id = $1", [id])).rows)
+      .toEqual([{ node_id: nodeId, key_id: agentId, level: "write", everyone: false }]);
+    expect((await pg.query("SELECT user_id, confirmed FROM user_identities WHERE issuer = 'test' AND subject = 'account'")).rows)
+      .toEqual([{ user_id: sourceUser, confirmed: true }]);
+    expect((await pg.query("SELECT created_by_user_id, created_by_key_id FROM cards WHERE id = $1", [cardId])).rows)
+      .toEqual([{ created_by_user_id: sourceUser, created_by_key_id: agentId }]);
+    expect((await pg.query("SELECT node_id, requested_by_key_id, status FROM move_requests WHERE id = $1", [id])).rows)
+      .toEqual([{ node_id: nodeId, requested_by_key_id: agentId, status: "pending" }]);
+    expect((await pg.query("SELECT kind, action, result, user_id, user_name, key_id, key_name, node_id, detail FROM history_entries WHERE id = $1", [id])).rows)
+      .toEqual([{ kind: "permission", action: "grant", result: "ok", user_id: sourceUser, user_name: "Source admin",
+        key_id: agentId, key_name: "Source key", node_id: nodeId, detail: "Added write grant" }]);
+  } finally {
+    await pg.query("DELETE FROM groups WHERE id = $1", [id]);
+    await pg.query("DELETE FROM history_entries WHERE id = $1", [id]);
+  }
+});
