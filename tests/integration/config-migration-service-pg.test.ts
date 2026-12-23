@@ -235,8 +235,14 @@ it("returns 409 and leaves both databases unchanged while another SQLite writer 
   }
 });
 
-it("replaces a same-email seed with the SQLite user and preserves existing agent references", async () => {
+it("replaces a same-email seed with the SQLite user and preserves existing permission references", async () => {
   const pg = getIntegrationTestPool();
+  await pg.query("INSERT INTO cards (id, card_type, title) VALUES ($1, 'knowledge', 'Seed card')", [cardId]);
+  await pg.query("INSERT INTO tree_nodes (id, card_id) VALUES ($1, $2)", [nodeId, cardId]);
+  await pg.query("INSERT INTO groups (id, name) VALUES ($1, 'Seed group')", [seedUser]);
+  await pg.query("INSERT INTO group_members (group_id, user_id) VALUES ($1, $1)", [seedUser]);
+  await pg.query("INSERT INTO branch_grants (id, node_id, user_id, level) VALUES ($1, $2, $1, 'read')", [seedUser, nodeId]);
+  await pg.query("INSERT INTO user_identities (issuer, subject, user_id) VALUES ('seed', 'admin', $1)", [seedUser]);
   // The copied agent already exists in PG and refers to the seed user.
   await pg.query("INSERT INTO agents (id, agent_id, secret_hash, created_by) VALUES ($1, 'source-agent', 'hash', $2)", [agentId, seedUser]);
   expect(await migrate()).toEqual({ ok: true });
@@ -256,6 +262,11 @@ it("replaces a same-email seed with the SQLite user and preserves existing agent
     .toEqual([{ id: sourceUser, display_name: "Source admin", is_active: false }]);
   expect((await pg.query("SELECT created_by FROM agents")).rows).toEqual([{ created_by: sourceUser }]);
   expect((await pg.query("SELECT id, card_id FROM tree_nodes")).rows).toEqual([{ id: nodeId, card_id: cardId }]);
+  for (const table of ["branch_grants", "group_members", "user_identities"]) {
+    expect((await pg.query(`SELECT user_id FROM ${table} WHERE user_id = $1`, [sourceUser])).rows)
+      .toEqual([{ user_id: sourceUser }]);
+  }
+  await pg.query("DELETE FROM groups WHERE id = $1", [seedUser]);
 });
 
 it("rolls back the seed replacement and all copies when a later row fails", async () => {
@@ -280,10 +291,12 @@ it("carries branch permissions, identities, creators, move requests and history"
   const id = "50000000-0000-4000-8000-000000000001";
   const source = new Database(sqlitePath);
   try {
-    source.prepare("UPDATE agents SET access_scope = 'branches' WHERE id = ?").run(agentId);
+    source.prepare("UPDATE users SET api_managed = 1 WHERE id = ?").run(sourceUser);
+    source.prepare("INSERT INTO admin_keys (id, name, secret_hash, is_active, created_by, created_at, last_used_at) VALUES (?, 'Sync', 'fixture-admin-hash', 0, ?, '2026-01-01T00:00:00Z', '2026-01-02T00:00:00Z')").run(id, sourceUser);
+    source.prepare("UPDATE agents SET api_managed = 1, access_scope = 'branches' WHERE id = ?").run(agentId);
     source.prepare("INSERT INTO groups (id, name) VALUES (?, 'Editors')").run(id);
     source.prepare("INSERT INTO group_members (group_id, user_id) VALUES (?, ?)").run(id, sourceUser);
-    source.prepare("INSERT INTO branch_grants (id, node_id, key_id, level) VALUES (?, ?, ?, 'write')").run(id, nodeId, agentId);
+    source.prepare("INSERT INTO branch_grants (id, node_id, key_id, level, source) VALUES (?, ?, ?, 'write', 'api')").run(id, nodeId, agentId);
     source.prepare("INSERT INTO user_identities (issuer, subject, user_id, confirmed) VALUES ('test', 'account', ?, 1)").run(sourceUser);
     source.prepare("UPDATE cards SET created_by_user_id = ?, created_by_key_id = ? WHERE id = ?").run(sourceUser, agentId, cardId);
     source.prepare("INSERT INTO move_requests (id, node_id, requested_by_key_id) VALUES (?, ?, ?)").run(id, nodeId, agentId);
@@ -295,12 +308,17 @@ it("carries branch permissions, identities, creators, move requests and history"
   const pg = getIntegrationTestPool();
   try {
     expect(await migrate()).toEqual({ ok: true });
-    expect((await pg.query("SELECT access_scope FROM agents WHERE id = $1", [agentId])).rows)
-      .toEqual([{ access_scope: "branches" }]);
+    expect((await pg.query("SELECT api_managed FROM users WHERE id = $1", [sourceUser])).rows)
+      .toEqual([{ api_managed: true }]);
+    expect((await pg.query("SELECT access_scope, api_managed FROM agents WHERE id = $1", [agentId])).rows)
+      .toEqual([{ access_scope: "branches", api_managed: true }]);
+    expect((await pg.query("SELECT * FROM admin_keys WHERE id = $1", [id])).rows)
+      .toEqual([{ id, name: "Sync", secret_hash: "fixture-admin-hash", is_active: false, created_by: sourceUser,
+        created_at: new Date("2026-01-01T00:00:00Z"), last_used_at: new Date("2026-01-02T00:00:00Z") }]);
     expect((await pg.query("SELECT name, user_id FROM groups JOIN group_members ON group_id = id WHERE id = $1", [id])).rows)
       .toEqual([{ name: "Editors", user_id: sourceUser }]);
-    expect((await pg.query("SELECT node_id, key_id, level, everyone FROM branch_grants WHERE id = $1", [id])).rows)
-      .toEqual([{ node_id: nodeId, key_id: agentId, level: "write", everyone: false }]);
+    expect((await pg.query("SELECT node_id, key_id, level, everyone, source FROM branch_grants WHERE id = $1", [id])).rows)
+      .toEqual([{ node_id: nodeId, key_id: agentId, level: "write", everyone: false, source: "api" }]);
     expect((await pg.query("SELECT user_id, confirmed FROM user_identities WHERE issuer = 'test' AND subject = 'account'")).rows)
       .toEqual([{ user_id: sourceUser, confirmed: true }]);
     expect((await pg.query("SELECT created_by_user_id, created_by_key_id FROM cards WHERE id = $1", [cardId])).rows)
@@ -311,6 +329,7 @@ it("carries branch permissions, identities, creators, move requests and history"
       .toEqual([{ kind: "permission", action: "grant", result: "ok", user_id: sourceUser, user_name: "Source admin",
         key_id: agentId, key_name: "Source key", node_id: nodeId, detail: "Added write grant" }]);
   } finally {
+    await pg.query("DELETE FROM admin_keys WHERE id = $1", [id]);
     await pg.query("DELETE FROM groups WHERE id = $1", [id]);
     await pg.query("DELETE FROM history_entries WHERE id = $1", [id]);
   }

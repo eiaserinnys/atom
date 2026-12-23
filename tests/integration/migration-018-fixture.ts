@@ -13,6 +13,7 @@ const root = fileURLToPath(new URL("../../src/db/", import.meta.url));
 export async function withMigration017(
   backend: "postgres" | "sqlite",
   test: (db: DatabaseAdapter, upgrade: () => Promise<void>) => Promise<void>,
+  firstUpgrade = "018",
 ) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "atom-migration-017-"));
   const migrations = path.join(root, backend === "postgres" ? "migrations" : "migrations-sqlite");
@@ -20,7 +21,7 @@ export async function withMigration017(
   let controller: PostgresAdapter | undefined;
   let createdDatabase: string | undefined;
   try {
-    for (const file of fs.readdirSync(migrations).filter((name) => /^\d{3}_.+\.sql$/.test(name) && name < "018")) {
+    for (const file of fs.readdirSync(migrations).filter((name) => /^\d{3}_.+\.sql$/.test(name) && name < firstUpgrade)) {
       fs.copyFileSync(path.join(migrations, file), path.join(dir, file));
     }
 
