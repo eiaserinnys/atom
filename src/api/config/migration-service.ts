@@ -23,11 +23,18 @@ export type ConfigMigrationResult =
   | { ok: true }
   | { ok: false; statusCode: 400 | 409 | 500; error: string };
 
-type MigrationTable = 'users' | 'agents' | 'cards' | 'tree_nodes';
-type MigrationCopyCounts = Record<MigrationTable, number>;
+type MigrationCopyCounts = Record<string, number>;
 type TreeNodeRow = Record<string, unknown>;
 
-const migrationTables: MigrationTable[] = ['users', 'agents', 'cards', 'tree_nodes'];
+// Fixed column lists keep the transfer independent of future schema additions.
+const accountTables = {
+  principals: ['kind', 'soulstream_id', 'display_name', 'refreshed_at'],
+  move_requests: [
+    'id', 'node_id', 'destination_parent_node_id', 'requested_by_user_id',
+    'requested_by_agent_profile_id', 'status', 'decided_by_user_id', 'created_at', 'decided_at',
+  ],
+  audit_outbox: ['entry_id', 'occurred_at', 'entry'],
+};
 
 export async function migrateSqliteToPostgres(
   deps: ConfigMigrationServiceDeps,
@@ -95,7 +102,7 @@ export async function migrateSqliteToPostgres(
     const backupDb = deps.openSqliteReadonly(deprecatedPath);
     const mismatches: string[] = [];
     try {
-      for (const table of migrationTables) {
+      for (const table of Object.keys(copyCounts)) {
         const rows = backupDb.prepare(`SELECT COUNT(*) AS count FROM ${table}`).all();
         const backupCount = Number(rows[0]?.['count'] ?? 0);
         if (backupCount !== copyCounts[table]) {
@@ -134,7 +141,24 @@ async function copySqliteRowsToPostgres(
     const cards = await copyCards(sqliteDb, tx);
     const treeNodes = sqliteDb.prepare('SELECT * FROM tree_nodes ORDER BY created_at').all();
     const copiedTreeNodes = await copyTreeNodes(treeNodes, tx, expectedTreeNodeCount);
-    return { users, agents, cards, tree_nodes: copiedTreeNodes };
+    const counts: MigrationCopyCounts = { users, agents, cards, tree_nodes: copiedTreeNodes };
+    const existingTables = sqliteDb.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all();
+    for (const [table, columns] of Object.entries(accountTables)) {
+      // The offline SQLite file can predate migration 018.
+      if (!existingTables.some((row) => row['name'] === table)) continue;
+      const rows = sqliteDb.prepare(`SELECT ${columns.join(', ')} FROM ${table}`).all();
+      const placeholders = columns.map((_, index) => '$' + (index + 1)).join(', ');
+      const key = table === 'principals' ? 'kind, soulstream_id' : columns[0];
+      for (const row of rows) {
+        await tx.query(
+          `INSERT INTO ${table} (${columns.join(', ')}) VALUES (${placeholders})
+           ON CONFLICT (${key}) DO NOTHING`,
+          columns.map((column) => row[column]),
+        );
+      }
+      counts[table] = rows.length;
+    }
+    return counts;
   });
 }
 
@@ -155,10 +179,10 @@ async function copyUsers(sqliteDb: SqliteMigrationDatabase, tx: Queryable): Prom
       await tx.query('DELETE FROM users WHERE id = $1', [seedId]);
     }
     await tx.query(
-      `INSERT INTO users (id, email, display_name, role, is_active, created_at)
-       VALUES ($1, $2, $3, $4, $5, $6)
+      `INSERT INTO users (id, email, display_name, role, is_active, created_at, soulstream_user_id)
+       VALUES ($1, $2, $3, $4, $5, $6, $7)
        ON CONFLICT (id) DO NOTHING`,
-      [u['id'], u['email'], u['display_name'] ?? null, u['role'], Boolean(u['is_active']), u['created_at']],
+      [u['id'], u['email'], u['display_name'] ?? null, u['role'], Boolean(u['is_active']), u['created_at'], u['soulstream_user_id'] ?? null],
     );
     if (agentIds.length > 0) {
       await tx.query('UPDATE agents SET created_by = $1 WHERE id = ANY($2::uuid[])', [u['id'], agentIds]);
@@ -195,8 +219,8 @@ async function copyCards(sqliteDb: SqliteMigrationDatabase, tx: Queryable): Prom
     const refs = parseSqliteJsonArrayField(c['references']);
     const tags = parseSqliteJsonArrayField(c['tags']);
     await tx.query(
-      `INSERT INTO cards (id, card_type, title, content, "references", tags, card_timestamp, content_timestamp, source_type, source_ref, source_snapshot, version, updated_at, created_by, updated_by)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
+      `INSERT INTO cards (id, card_type, title, content, "references", tags, card_timestamp, content_timestamp, source_type, source_ref, source_snapshot, version, updated_at, created_by, updated_by, created_by_user_id, created_by_agent_profile_id)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)
        ON CONFLICT (id) DO NOTHING`,
       [
         c['id'],
@@ -214,6 +238,8 @@ async function copyCards(sqliteDb: SqliteMigrationDatabase, tx: Queryable): Prom
         c['updated_at'],
         c['created_by'] ?? null,
         c['updated_by'] ?? null,
+        c['created_by_user_id'] ?? null,
+        c['created_by_agent_profile_id'] ?? null,
       ],
     );
   }

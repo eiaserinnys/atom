@@ -275,3 +275,40 @@ it("rolls back the seed replacement and all copies when a later row fails", asyn
   expect(fs.existsSync(sqlitePath)).toBe(true);
   expect(fs.existsSync(sqlitePath + ".deprecated")).toBe(false);
 });
+
+it("copies a linked user, creator, pending move, name cache and audit entry", async () => {
+  const soulstreamUser = "50000000-0000-4000-8000-000000000001";
+  const requestId = "60000000-0000-4000-8000-000000000001";
+  const source = new Database(sqlitePath);
+  try {
+    source.prepare("UPDATE users SET soulstream_user_id = ? WHERE id = ?").run(soulstreamUser, sourceUser);
+    source.prepare("UPDATE cards SET created_by_user_id = ?, created_by_agent_profile_id = ? WHERE id = ?")
+      .run(soulstreamUser, "test-profile", cardId);
+    source.prepare("INSERT INTO principals (kind, soulstream_id, display_name) VALUES ('user', ?, 'Source admin')")
+      .run(soulstreamUser);
+    source.prepare("INSERT INTO move_requests (id, node_id, requested_by_user_id) VALUES (?, ?, ?)")
+      .run(requestId, nodeId, soulstreamUser);
+    source.prepare("INSERT INTO audit_outbox (entry_id, occurred_at, entry) VALUES (?, CURRENT_TIMESTAMP, ?)")
+      .run(requestId, '{"action":"atom.test"}');
+  } finally {
+    source.close();
+  }
+
+  const pg = getIntegrationTestPool();
+  try {
+    expect(await migrate()).toEqual({ ok: true });
+    expect((await pg.query("SELECT soulstream_user_id FROM users WHERE id = $1", [sourceUser])).rows)
+      .toEqual([{ soulstream_user_id: soulstreamUser }]);
+    expect((await pg.query("SELECT created_by_user_id, created_by_agent_profile_id FROM cards WHERE id = $1", [cardId])).rows)
+      .toEqual([{ created_by_user_id: soulstreamUser, created_by_agent_profile_id: "test-profile" }]);
+    expect((await pg.query("SELECT node_id, requested_by_user_id, status FROM move_requests WHERE id = $1", [requestId])).rows)
+      .toEqual([{ node_id: nodeId, requested_by_user_id: soulstreamUser, status: "pending" }]);
+    expect((await pg.query("SELECT display_name FROM principals WHERE kind = 'user' AND soulstream_id = $1", [soulstreamUser])).rows)
+      .toEqual([{ display_name: "Source admin" }]);
+    expect((await pg.query("SELECT entry FROM audit_outbox WHERE entry_id = $1", [requestId])).rows)
+      .toEqual([{ entry: { action: "atom.test" } }]);
+  } finally {
+    await pg.query("DELETE FROM principals WHERE kind = 'user' AND soulstream_id = $1", [soulstreamUser]);
+    await pg.query("DELETE FROM audit_outbox WHERE entry_id = $1", [requestId]);
+  }
+});
