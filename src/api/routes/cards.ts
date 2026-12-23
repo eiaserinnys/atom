@@ -1,3 +1,5 @@
+import { getDb } from "../../db/client.js";
+import { readDatabase } from "../../services/access/read-database.js";
 import type { FastifyInstance } from "fastify";
 import {
   createCard,
@@ -15,8 +17,8 @@ export async function cardRoutes(app: FastifyInstance): Promise<void> {
 
   // GET /cards/:id
   app.get<{ Params: { id: string } }>("/cards/:id", async (req, reply) => {
-    const card = await getCard(req.params.id);
-    if (!card) throw await cardNotFound(req.params.id);
+    const card = await getCard(req.params.id, readDatabase(getDb(), req.branchCaller));
+    if (!card) throw await cardNotFound(req.params.id, readDatabase(getDb(), req.branchCaller));
     return card;
   });
 
@@ -60,7 +62,7 @@ export async function cardRoutes(app: FastifyInstance): Promise<void> {
   app.get<{ Params: { cardId: string } }>(
     "/backlinks/:cardId",
     async (req, reply) => {
-      const links = await getBacklinks(req.params.cardId);
+      const links = await getBacklinks(req.params.cardId, readDatabase(getDb(), req.branchCaller));
       return links;
     }
   );

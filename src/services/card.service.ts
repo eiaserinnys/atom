@@ -1,3 +1,4 @@
+import type { Queryable } from "../db/adapter.js";
 import { getDb } from "../db/client.js";
 import {
   CARD_COLUMNS,
@@ -72,8 +73,8 @@ export async function createCard(
   return { card, node_id: node.id };
 }
 
-export async function getCard(id: string): Promise<Card | null> {
-  return selectCardById(getDb(), id);
+export async function getCard(id: string, db: Queryable = getDb()): Promise<Card | null> {
+  return selectCardById(db, id);
 }
 
 export type UpdateCardServiceResult =
@@ -143,13 +144,12 @@ export async function deleteCard(id: string): Promise<DeletionSummary | null> {
   return summarizeDeletedTree(result);
 }
 
-export async function previewCardDeletion(id: string): Promise<DeletionSummary | null> {
-  const plan = await planTreeDeletion(getDb(), { cardId: id });
+export async function previewCardDeletion(id: string, db: Queryable = getDb()): Promise<DeletionSummary | null> {
+  const plan = await planTreeDeletion(db, { cardId: id });
   return plan ? summarizeDeletion(plan) : null;
 }
 
-export async function getBacklinks(cardId: string): Promise<Card[]> {
-  const db = getDb();
+export async function getBacklinks(cardId: string, db: Queryable & { dbType: 'sqlite' | 'postgres' } = getDb()): Promise<Card[]> {
   if (!(await selectCardById(db, cardId))) throw await cardNotFound(cardId, db);
   let result;
   if (db.dbType === 'sqlite') {

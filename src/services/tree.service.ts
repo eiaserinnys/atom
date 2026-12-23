@@ -1,3 +1,4 @@
+import type { Queryable } from "../db/adapter.js";
 import { getDb } from "../db/client.js";
 import {
   selectNodeById,
@@ -39,8 +40,7 @@ import { resolveParentNodeId, resolveWriteParentNodeId } from "./tree-parent.js"
 import { lockTreeStructure } from "../db/queries/tree-lock.js";
 import { assertCardExists, assertUuidArray } from "./service-errors.js";
 
-export async function getNode(nodeId: string): Promise<TreeNodeWithCard | null> {
-  const db = getDb();
+export async function getNode(nodeId: string, db: Queryable = getDb()): Promise<TreeNodeWithCard | null> {
   const node = await selectNodeById(db, nodeId);
   if (!node) return null;
   const card = await selectCardById(db, node.card_id);
@@ -49,9 +49,9 @@ export async function getNode(nodeId: string): Promise<TreeNodeWithCard | null> 
 }
 
 export async function listChildren(
-  parentNodeId: string | null
+  parentNodeId: string | null,
+  db: Queryable = getDb(),
 ): Promise<TreeNodeWithCard[]> {
-  const db = getDb();
 
   // symlink 해석: 부모가 symlink이면 canonical node의 자식을 반환
   const effectiveParentId =
@@ -84,9 +84,9 @@ export async function compileSubtree(
   options: CompileOptions = {},
   resolveRefsMode?: false | "cached" | "fresh",
   credentials?: Record<string, UnfurlCredentials>,
-  canWriteRefs: boolean = false
+  canWriteRefs: boolean = false,
+  db: Queryable = getDb(),
 ): Promise<CompileResult> {
-  const db = getDb();
   const compileContext = await loadTreeCompileContext(db, nodeId, depth);
 
   let resolvedRefsMap: Map<string, ResolvedRef> | undefined;
@@ -157,9 +157,9 @@ export async function compileSubtreeSections(
   options: CompileOptions = {},
   resolveRefsMode?: false | "cached" | "fresh",
   credentials?: Record<string, UnfurlCredentials>,
-  canWriteRefs: boolean = false
+  canWriteRefs: boolean = false,
+  db: Queryable = getDb(),
 ): Promise<CompileSectionsResult> {
-  const db = getDb();
   const compileContext = await loadTreeCompileContext(db, nodeId, depth);
   const emittedCardIds = new Set<string>();
   const shouldResolveRefs = resolveRefsMode !== undefined && resolveRefsMode !== false;
@@ -220,9 +220,9 @@ export async function compileSubtreeSections(
 export async function findCompileSubtree(
   nodeId: string,
   depth: number,
-  query: string
+  query: string,
+  db: Queryable = getDb(),
 ): Promise<CompileFindResult> {
-  const db = getDb();
   const compileContext = await loadTreeCompileContext(db, nodeId, depth);
   const sections = compileBfsSections(
     nodeId,
@@ -249,11 +249,11 @@ export async function findCompileSubtree(
   return { matches, total: matches.reduce((total, match) => total + match.count, 0) };
 }
 
-export async function getCompileCardContents(cardIds: string[]): Promise<{
+export async function getCompileCardContents(cardIds: string[], db: Queryable = getDb()): Promise<{
   contents: Record<string, { version: number; content: string | null }>;
 }> {
   assertUuidArray("card_ids", cardIds);
-  const cards = await selectCardsByIds(getDb(), Array.from(new Set(cardIds)));
+  const cards = await selectCardsByIds(db, Array.from(new Set(cardIds)));
   return {
     contents: Object.fromEntries(cards.map((card) => [card.id, {
       version: card.version,
@@ -335,8 +335,8 @@ export interface NodeDeletionPreview extends DeletionSummary {
   target: "node" | "symlink";
 }
 
-export async function previewNodeDeletion(nodeId: string): Promise<NodeDeletionPreview | null> {
-  const plan = await planTreeDeletion(getDb(), { nodeId });
+export async function previewNodeDeletion(nodeId: string, db: Queryable = getDb()): Promise<NodeDeletionPreview | null> {
+  const plan = await planTreeDeletion(db, { nodeId });
   if (!plan) return null;
   return {
     target: plan.isCanonicalTarget ? "node" : "symlink",
@@ -435,9 +435,9 @@ export async function updateNodeProperties(
 export async function getTreeOutline(
   nodeId: string | null,
   depth: number,
-  excerptChars: number
+  excerptChars: number,
+  db: Queryable = getDb(),
 ): Promise<TreeOutline | null> {
-  const db = getDb();
   let canonicalNodeId: string | null = null;
   if (nodeId !== null) {
     canonicalNodeId = await resolveParentNodeId(db, nodeId);

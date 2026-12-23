@@ -114,6 +114,9 @@ export async function agentKeyPreHandler(req: FastifyRequest, reply: FastifyRepl
 
     req.jwtUser = toJwtUser(user, payload);
     req.agentScope = user.role === "admin" || user.role === "editor" ? "write" : "read";
+    if ("access_scope" in user && user.access_scope === "branches") {
+      req.branchCaller = { subject: "user", id: user.id, accessScope: "branches", canWrite: req.agentScope === "write" };
+    }
     return;
   }
   const agent = await agentKeyVerifier.verify(secret);
@@ -122,6 +125,13 @@ export async function agentKeyPreHandler(req: FastifyRequest, reply: FastifyRepl
   }
   req.agentScope = agent.scope;
   req.agentId = agent.agent_id;
+  req.branchCaller = agentBranchCaller(agent);
+}
+
+export function agentBranchCaller(agent: Agent) {
+  if (agent.access_scope === "branches") {
+    return { subject: "key", id: agent.id, accessScope: "branches", canWrite: agent.scope === "write" } as const;
+  }
 }
 
 export async function requireAgentWriteScope(req: FastifyRequest, reply: FastifyReply): Promise<unknown> {

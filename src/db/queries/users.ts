@@ -4,6 +4,7 @@ import { deserializeBoolean } from '../utils.js';
 export type UserRole = 'admin' | 'editor' | 'viewer';
 
 export interface User {
+  access_scope?: 'all' | 'branches';
   id: string;
   email: string;
   display_name: string | null;
@@ -54,7 +55,11 @@ export async function findUserById(
     [id]
   );
   if (result.rows.length === 0) return null;
-  return rowToUser(result.rows[0]);
+  const row = result.rows[0];
+  return {
+    ...rowToUser(row),
+    ...(row["access_scope"] === "branches" ? { access_scope: "branches" as const } : {}),
+  };
 }
 
 export async function insertUser(

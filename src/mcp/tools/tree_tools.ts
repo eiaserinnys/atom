@@ -1,3 +1,6 @@
+import { getDb } from "../../db/client.js";
+import { readDatabase } from "../../services/access/read-database.js";
+import type { BranchCaller } from "../../services/access/branch-access.js";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import { TreeCycleError } from "../../db/queries/tree.js";
@@ -16,15 +19,17 @@ import {
 import { uuidSchema } from "../uuid-schema.js";
 import { DRY_RUN_DESCRIPTION, deletionResultContent } from "./deletion-result.js";
 
-export function registerTreeTools(server: McpServer, scope: AgentScope = "write"): void {
+export function registerTreeTools(server: McpServer, scope: AgentScope = "write", caller?: BranchCaller): void {
+  const readDb = () => readDatabase(getDb(), caller);
+
   // get_node
   server.tool(
     "get_node",
     "Get a single tree node by its node_id, including the associated card data (title, content, tags, references, timestamps). Returns the node's position, parent, and is_symlink flag.",
     { node_id: uuidSchema.describe("node_id (tree position, shown as node: in compile_subtree output). Not a card_id.") },
     async ({ node_id }) => {
-      const node = await getNode(node_id);
-      if (!node) throw await nodeNotFound(node_id);
+      const node = await getNode(node_id, readDb());
+      if (!node) throw await nodeNotFound(node_id, "Node", readDb());
       return { content: [{ type: "text", text: JSON.stringify(node) }] };
     }
   );
@@ -35,7 +40,7 @@ export function registerTreeTools(server: McpServer, scope: AgentScope = "write"
     "List direct child nodes of a parent, ordered by position. Pass null or omit parent_node_id to get root-level nodes. Each child includes its card data.",
     { parent_node_id: uuidSchema.nullable().optional().describe("node_id (tree position) of the parent. Null or omitted = root nodes.") },
     async ({ parent_node_id }) => {
-      const children = await listChildren(parent_node_id ?? null);
+      const children = await listChildren(parent_node_id ?? null, readDb());
       return { content: [{ type: "text", text: JSON.stringify(children) }] };
     }
   );
@@ -46,7 +51,7 @@ export function registerTreeTools(server: McpServer, scope: AgentScope = "write"
     "Get all root-level tree nodes (nodes with no parent). Returns a flat list; use compile_subtree to expand a subtree into markdown.",
     {},
     async () => {
-      const roots = await listChildren(null);
+      const roots = await listChildren(null, readDb());
       return { content: [{ type: "text", text: JSON.stringify(roots) }] };
     }
   );
@@ -90,7 +95,7 @@ export function registerTreeTools(server: McpServer, scope: AgentScope = "write"
         maxChars: max_chars,
         excludeNodes: exclude_nodes ? new Set(exclude_nodes) : undefined,
         limit,
-      }, resolve_refs, credentials, scope === "write");
+      }, resolve_refs, credentials, !caller && scope === "write", readDb());
       return { content: [{ type: "text", text: result.markdown }] };
     }
   );
@@ -201,8 +206,8 @@ export function registerTreeTools(server: McpServer, scope: AgentScope = "write"
     },
     async ({ node_id, dry_run }) => {
       const dryRun = dry_run === true;
-      const summary = dryRun ? await previewNodeDeletion(node_id) : await deleteNode(node_id);
-      if (!summary) throw await nodeNotFound(node_id);
+      const summary = dryRun ? await previewNodeDeletion(node_id, readDb()) : await deleteNode(node_id);
+      if (!summary) throw await nodeNotFound(node_id, "Node", readDb());
       return deletionResultContent(summary, dryRun);
     }
   );
