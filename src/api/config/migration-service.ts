@@ -25,9 +25,10 @@ export type ConfigMigrationResult =
 
 // Order follows the foreign keys between the copied tables.
 const permissionColumns = {
+  admin_keys: ['id', 'name', 'secret_hash', 'is_active', 'created_by', 'created_at', 'last_used_at'],
   groups: ['id', 'name'],
   group_members: ['group_id', 'user_id'],
-  branch_grants: ['id', 'node_id', 'user_id', 'group_id', 'key_id', 'everyone', 'level'],
+  branch_grants: ['id', 'node_id', 'user_id', 'group_id', 'key_id', 'everyone', 'level', 'source'],
   user_identities: ['issuer', 'subject', 'user_id', 'confirmed'],
   move_requests: ['id', 'node_id', 'destination_parent_node_id', 'requested_by_user_id',
     'requested_by_key_id', 'status', 'decided_by_user_id', 'created_at', 'decided_at'],
@@ -37,6 +38,7 @@ const permissionColumns = {
 type PermissionTable = keyof typeof permissionColumns;
 const permissionTables = Object.keys(permissionColumns) as PermissionTable[];
 const permissionPrimaryKeys = {
+  admin_keys: 'id',
   groups: 'id',
   group_members: 'group_id, user_id',
   branch_grants: 'id',
@@ -157,7 +159,7 @@ async function copySqliteRowsToPostgres(
     const treeNodes = sqliteDb.prepare('SELECT * FROM tree_nodes ORDER BY created_at').all();
     const copiedTreeNodes = await copyTreeNodes(treeNodes, tx, expectedTreeNodeCount);
     const counts: MigrationCopyCounts = { users, agents, cards, tree_nodes: copiedTreeNodes };
-    // A source file may predate migration 018.
+    // A source file may predate the permission migrations.
     const sourceTables = new Set(sqliteDb.prepare("SELECT name FROM sqlite_master WHERE type = 'table'")
       .all().map((row) => row['name']));
     for (const table of permissionTables) {
@@ -169,9 +171,9 @@ async function copySqliteRowsToPostgres(
         await tx.query(
           `INSERT INTO ${table} (${columns.join(', ')}) VALUES (${values})
            ON CONFLICT (${permissionPrimaryKeys[table]}) DO NOTHING`,
-          columns.map((column) => column === 'everyone' || column === 'confirmed'
+          columns.map((column) => column === 'everyone' || column === 'confirmed' || column === 'is_active'
             ? Boolean(row[column])
-            : row[column]),
+            : column === 'source' ? row[column] ?? 'manual' : row[column]),
         );
       }
       counts[table] = rows.length;
@@ -187,23 +189,33 @@ async function copyUsers(sqliteDb: SqliteMigrationDatabase, tx: Queryable): Prom
       'SELECT id FROM users WHERE email = $1 AND id <> $2',
       [u['email'], u['id']],
     );
-    let agentIds: unknown[] = [];
-    if (conflicts.rows.length > 0) {
-      // SQLite owns the user's identity. Deleting the seed sets its agents'
-      // created_by to NULL; restore those references after inserting the source.
-      const seedId = conflicts.rows[0]['id'];
-      const agents = await tx.query('SELECT id FROM agents WHERE created_by = $1', [seedId]);
-      agentIds = agents.rows.map((agent) => agent['id']);
-      await tx.query('DELETE FROM users WHERE id = $1', [seedId]);
+    const seedId = conflicts.rows[0]?.['id'];
+    // Free the email while keeping the seed's references valid until reassignment.
+    if (seedId) {
+      await tx.query("UPDATE users SET email = id::text || '@migration.invalid' WHERE id = $1", [seedId]);
     }
     await tx.query(
-      `INSERT INTO users (id, email, display_name, role, is_active, created_at, access_scope)
-       VALUES ($1, $2, $3, $4, $5, $6, COALESCE($7, 'all'))
-       ON CONFLICT (id) DO UPDATE SET access_scope = EXCLUDED.access_scope WHERE $7 IS NOT NULL`,
-      [u['id'], u['email'], u['display_name'] ?? null, u['role'], Boolean(u['is_active']), u['created_at'], u['access_scope'] ?? null],
+      `INSERT INTO users (id, email, display_name, role, is_active, created_at, access_scope, api_managed)
+       VALUES ($1, $2, $3, $4, $5, $6, COALESCE($7, 'all'), COALESCE($8, false))
+       ON CONFLICT (id) DO UPDATE SET access_scope = COALESCE($7, users.access_scope),
+         api_managed = COALESCE($8, users.api_managed)`,
+      [u['id'], u['email'], u['display_name'] ?? null, u['role'], Boolean(u['is_active']), u['created_at'], u['access_scope'] ?? null,
+        u['api_managed'] == null ? null : Boolean(u['api_managed'])],
     );
-    if (agentIds.length > 0) {
-      await tx.query('UPDATE agents SET created_by = $1 WHERE id = ANY($2::uuid[])', [u['id'], agentIds]);
+    if (seedId) {
+      for (const [table, column] of [
+        ['agents', 'created_by'],
+        ['admin_keys', 'created_by'],
+        ['branch_grants', 'user_id'],
+        ['group_members', 'user_id'],
+        ['user_identities', 'user_id'],
+        ['cards', 'created_by_user_id'],
+        ['move_requests', 'requested_by_user_id'],
+        ['move_requests', 'decided_by_user_id'],
+      ]) {
+        await tx.query(`UPDATE ${table} SET ${column} = $1 WHERE ${column} = $2`, [u['id'], seedId]);
+      }
+      await tx.query('DELETE FROM users WHERE id = $1', [seedId]);
     }
   }
   return users.length;
@@ -213,9 +225,10 @@ async function copyAgents(sqliteDb: SqliteMigrationDatabase, tx: Queryable): Pro
   const agents = sqliteDb.prepare('SELECT * FROM agents ORDER BY created_at').all();
   for (const a of agents) {
     await tx.query(
-      `INSERT INTO agents (id, agent_id, secret_hash, display_name, is_active, created_by, created_at, scope, access_scope)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, COALESCE($9, 'all'))
-       ON CONFLICT (id) DO UPDATE SET access_scope = EXCLUDED.access_scope WHERE $9 IS NOT NULL`,
+      `INSERT INTO agents (id, agent_id, secret_hash, display_name, is_active, created_by, created_at, scope, access_scope, api_managed)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, COALESCE($9, 'all'), COALESCE($10, false))
+       ON CONFLICT (id) DO UPDATE SET access_scope = COALESCE($9, agents.access_scope),
+         api_managed = COALESCE($10, agents.api_managed)`,
       [
         a['id'],
         a['agent_id'],
@@ -226,6 +239,7 @@ async function copyAgents(sqliteDb: SqliteMigrationDatabase, tx: Queryable): Pro
         a['created_at'],
         a['scope'] ?? 'write',
         a['access_scope'] ?? null,
+        a['api_managed'] == null ? null : Boolean(a['api_managed']),
       ],
     );
   }
