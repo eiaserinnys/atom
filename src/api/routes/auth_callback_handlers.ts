@@ -47,6 +47,9 @@ async function issueJwtAndRedirect(input: {
     .setExpirationTime(`${JWT_EXPIRY_SECONDS}s`)
     .sign(input.jwtSecret);
 
+  input.reply.request.mutationCaller = {
+    subject: "user", id: input.dbUser.id, accessScope: "all", canWrite: input.dbUser.role !== "viewer",
+  };
   input.reply.setCookie(JWT_COOKIE_NAME, token, getJwtCookieOptions(process.env['NODE_ENV']));
 
   if (input.pendingOAuthToken) {

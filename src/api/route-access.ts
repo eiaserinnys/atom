@@ -23,6 +23,7 @@ const routeRules = {
     "GET /api/config/env", "PUT /api/config/env", "POST /api/config/db-test",
     "POST /api/config/migrate-to-pg",
     "GET /api/config/permissions", "GET /api/config/permissions/branches", "POST /api/config/permissions", "GET /api/config/permissions/reach/:nodeId",
+    "GET /api/config/history", "GET /api/config/history.csv",
     "GET /api/config/openai", "PUT /api/config/openai/key", "DELETE /api/config/openai/key",
     "GET /api/system/status", "POST /api/system/restart",
   ],
@@ -55,4 +56,8 @@ export function assertRouteAccessRule({ method, url }: Pick<RouteOptions, "metho
     const key = `${verb === "HEAD" ? "GET" : verb} ${url}`;
     if (!declared.has(key)) throw new Error(`REST route is missing an access rule: ${verb} ${url}`);
   }
+}
+
+export function isReadRoute(method: string, url: string): boolean {
+  return (routeRules.read as readonly string[]).includes(method + " " + url);
 }

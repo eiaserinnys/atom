@@ -1,3 +1,4 @@
+import { recordChange } from "./history/writer.js";
 import { readDatabase } from "./access/read-database.js";
 import type { BranchCaller } from "./access/branch-access.js";
 import { requireBranchWrite, requireCardHome, requireMoveWrite, requireNodeSettingsWrite, requireNodeWrite, requireVisibleParent } from "./access/write-access.js";
@@ -302,7 +303,9 @@ export async function createSymlink(
     await assertCardExists(client, card_id);
     const parent = await resolveWriteParentNodeId(client, parent_node_id);
     await requireNodeWrite(client, caller, parent);
-    return insertNode(client, card_id, parent, position, true, (ids) => requireBranchWrite(client, caller, ids));
+    const link = await insertNode(client, card_id, parent, position, true, (ids) => requireBranchWrite(client, caller, ids));
+    await recordChange(client, "create_symlink", caller, link.id);
+    return link;
   });
   eventBus.emit("atom:event", {
     type: "node:created",
@@ -317,9 +320,11 @@ export async function createSymlink(
 
 export async function deleteNode(nodeId: string, caller?: BranchCaller): Promise<DeletionSummary | null> {
   const db = getDb();
-  const result = await db.transaction((client) =>
-    deleteTreeAndOrphanCards(client, { nodeId }, caller)
-  );
+  const result = await db.transaction(async (client) => {
+    const deleted = await deleteTreeAndOrphanCards(client, { nodeId }, caller);
+    if (deleted.deleted) await recordChange(client, "delete_node", caller, nodeId);
+    return deleted;
+  });
   if (!result.deleted) return null;
   eventBus.emit("atom:event", {
     type: "node:deleted",
@@ -379,6 +384,7 @@ export async function moveNode(
       position: opts.position,
     }, caller);
     const node = await moveNodeQuery(client, nodeId, effectiveParent, key);
+    if (node) await recordChange(client, "move_node", caller, nodeId);
     return { oldNode, effectiveParent, node, warnings };
   });
   if (!moved) return { node: null, warnings: [] };
@@ -433,6 +439,7 @@ export async function updateNodeProperties(
     const response = caller?.accessScope === "branches" && result.node
       ? await selectNodeById(readDatabase({ dbType: db.dbType, query: client.query.bind(client) }, caller), nodeId)
       : result.node;
+    if (result.updated) await recordChange(client, "update_node", caller, nodeId);
     return { ...result, response };
   });
   if (node && updated) {

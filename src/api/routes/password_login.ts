@@ -101,6 +101,7 @@ export function createPasswordLoginRoutes(
       const user = await deps.ensurePasswordAdminUser(deps.getDb());
       if (!user.is_active) return reply.code(403).send({ error: 'Account disabled' });
       await setSessionCookie(reply, req, user, session);
+      req.mutationCaller = { subject: "user", id: user.id, accessScope: "all", canWrite: true };
       return reply.send({ ok: true });
     }
     app.post('/api/auth/password-login', (req, reply) => login(req, reply, false));

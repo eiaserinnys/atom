@@ -1,3 +1,4 @@
+import { registerHistory } from "../../src/api/history.js";
 import { jest } from '@jest/globals';
 import { randomUUID } from "node:crypto";
 import { nodeAccessLevel } from "../../src/services/access/branch-access.js";
@@ -77,7 +78,7 @@ it.each(['sqlite', 'postgres'] as const)('validates OIDC responses and UserInfo 
   try {
     issuer = await provider.listen({ host: '127.0.0.1', port: 0 });
     process.env = {
-      ...original, OIDC_ISSUER: issuer, OIDC_CLIENT_ID: 'atom', OIDC_CLIENT_SECRET: 'fixture',
+      ...original, HISTORY_DAYS: "7", OIDC_ISSUER: issuer, OIDC_CLIENT_ID: 'atom', OIDC_CLIENT_SECRET: 'fixture',
       OIDC_CALLBACK_URL: 'https://atom.example/api/auth/oidc/callback',
       FRONTEND_URL: 'https://atom.example', JWT_SECRET: 'oidc-fixture-session-secret',
       DASHBOARD_ADMIN_PASSWORD: "oidc-fixture-password", ...orch.env,
@@ -85,6 +86,7 @@ it.each(['sqlite', 'postgres'] as const)('validates OIDC responses and UserInfo 
     await withMigration017(backend, async (db, upgrade) => {
       await upgrade();
       setDb(db);
+      const history = registerHistory(app, db)!;
       await app.register(cookie);
       await app.register(authRoutes);
       await app.register(passwordLoginRoutes);
@@ -178,6 +180,22 @@ it.each(['sqlite', 'postgres'] as const)('validates OIDC responses and UserInfo 
         await updateUserActive(db, user!.id, false);
         expect((await status()).json()).toEqual({ authenticated: false });
       }
+      await history.flush();
+      const oidcHistory = (await db.query(
+        "SELECT kind, result, user_id FROM history_entries WHERE action = $1",
+        ["GET /api/auth/oidc/callback"],
+      )).rows;
+      const user = await findUserByConfirmedIdentity(db, issuer, "person");
+      expect(user).not.toBeNull();
+      expect((await db.query(
+        "SELECT kind, user_id FROM history_entries WHERE action = 'provision_oidc_account'",
+      )).rows).toEqual([{ kind: "permission", user_id: user!.id }]);
+      expect(oidcHistory.filter(row => row.kind === "sign_in")).toEqual([
+        { kind: "sign_in", result: "ok", user_id: user!.id },
+      ]);
+      expect(oidcHistory.filter(row => row.kind === "refused")).toEqual(
+        Array.from({ length: 9 }, () => ({ kind: "refused", result: "denied", user_id: null })),
+      );
     });
   } finally {
     process.env = original;

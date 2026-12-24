@@ -1,3 +1,4 @@
+import { permissionMutation, recordPermission } from "../../services/history/writer.js";
 import { FastifyPluginAsync } from 'fastify';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { fileURLToPath } from 'url';
@@ -111,11 +112,15 @@ export const configRoutes: FastifyPluginAsync = async (app) => {
     if (typeof issuer !== 'string' || typeof subject !== 'string' || typeof confirm !== 'boolean') {
       return reply.code(400).send({ error: 'Invalid link decision' });
     }
-    const result = await getDb().query(confirm
-      ? 'UPDATE user_identities SET confirmed = TRUE WHERE issuer = $1 AND subject = $2 AND confirmed = FALSE'
-      : 'DELETE FROM user_identities WHERE issuer = $1 AND subject = $2 AND confirmed = FALSE',
-    [issuer, subject]);
-    return result.rowCount ? reply.send({ ok: true }) : reply.code(404).send({ error: 'Pending link not found' });
+    const changed = await permissionMutation(getDb(), confirm ? "confirm_account_link" : "reject_account_link",
+      req.mutationCaller, async tx => {
+        const result = await tx.query<{ user_id: string }>(confirm
+          ? 'UPDATE user_identities SET confirmed = TRUE WHERE issuer = $1 AND subject = $2 AND confirmed = FALSE RETURNING user_id'
+          : 'DELETE FROM user_identities WHERE issuer = $1 AND subject = $2 AND confirmed = FALSE RETURNING user_id',
+        [issuer, subject]);
+        return result.rows[0] ?? null;
+      }, link => ({ id: link.user_id, confirmed: confirm }));
+    return changed ? reply.send({ ok: true }) : reply.code(404).send({ error: 'Pending link not found' });
   });
 
   // POST /api/config/users — create user (admin only)
@@ -127,7 +132,9 @@ export const configRoutes: FastifyPluginAsync = async (app) => {
       if (!email || !role) {
         return reply.code(400).send({ error: 'email and role are required' });
       }
-      const user = await insertUser(getDb(), { email, display_name, role });
+      const user = await permissionMutation(getDb(), "create_user", req.mutationCaller,
+        tx => insertUser(tx, { email, display_name, role }),
+        user => ({ id: user.id, email, display_name, role }));
       return reply.code(201).send(user);
     }
   );
@@ -169,6 +176,7 @@ export const configRoutes: FastifyPluginAsync = async (app) => {
         const r = await updateUserActive(tx, id, is_active);
         if (r) updated = r;
       }
+      if (role !== undefined || is_active !== undefined) await recordPermission(tx, 'update_user', req.mutationCaller, undefined, { id, role, is_active });
       return { kind: 'updated' as const, user: updated, previous: targetUser };
     });
 
@@ -216,14 +224,17 @@ export const configRoutes: FastifyPluginAsync = async (app) => {
 
       const plainSecret = randomBytes(32).toString('hex');
       const secretHash = await bcrypt.hash(plainSecret, 10);
-      const agent = await insertAgent(getDb(), {
+      const agent = await permissionMutation(getDb(), "create_key", req.mutationCaller, tx => insertAgent(tx, {
         agent_id,
         secret_hash: secretHash,
         display_name,
         scope,
         access_scope,
         created_by: req.jwtUser!.id === 'bypass' ? undefined : req.jwtUser!.id,
-      });
+      }), created => ({
+        id: created.id, agent_id: created.agent_id, display_name: created.display_name,
+        scope: created.scope, access_scope: created.access_scope,
+      }));
       agentKeyVerifier.clear();
       return reply.code(201).send({
         ...agentToPublic(agent),
@@ -241,7 +252,8 @@ export const configRoutes: FastifyPluginAsync = async (app) => {
 
       const plainSecret = randomBytes(32).toString('hex');
       const secretHash = await bcrypt.hash(plainSecret, 10);
-      const agent = await updateAgentSecret(getDb(), id, secretHash);
+      const agent = await permissionMutation(getDb(), "reissue_key", req.mutationCaller,
+        tx => updateAgentSecret(tx, id, secretHash), () => ({ id, credential_rotated: true }));
       if (!agent) return reply.code(404).send({ error: 'Agent not found' });
       agentKeyVerifier.clear();
 
@@ -271,7 +283,8 @@ export const configRoutes: FastifyPluginAsync = async (app) => {
     if (scope !== undefined && scope !== 'read' && scope !== 'write') {
       return reply.code(400).send({ error: 'scope must be read or write' });
     }
-    const agent = await updateAgentSettings(db, id, { is_active, scope });
+    const agent = await permissionMutation(db, "update_key", req.mutationCaller,
+      tx => updateAgentSettings(tx, id, { is_active, scope }), () => ({ id, is_active, scope }));
     if (!agent) return reply.code(404).send({ error: 'Agent not found' });
     agentKeyVerifier.clear();
     return reply.send(agentToPublic(agent));

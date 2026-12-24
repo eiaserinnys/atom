@@ -1,3 +1,4 @@
+import { registerHistory } from "./history.js";
 import { registerRoutes } from "./register-routes.js";
 import Fastify from "fastify";
 import { fileURLToPath } from "url";
@@ -41,7 +42,9 @@ const frontendUrl = process.env["FRONTEND_URL"];
 app.register(cors, createPageAccessCorsOptions(frontendUrl));
 app.register(cookie);
 
+const history = registerHistory(app, db);
 registerRoutes(app, {
+  history,
   neighborService,
   queryNeighbors: createQueryNeighborService({ db, index: embeddingIndex }),
   openAI: createOpenAIConfigRoutes({ db, sync: embeddingSync }),

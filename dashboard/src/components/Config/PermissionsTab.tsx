@@ -24,7 +24,7 @@ function subjectLabel(name: string, identifier: string) {
   return name === identifier ? identifier : `${name} (${identifier})`;
 }
 
-function BranchOptions({ ancestors, selected, select }: {
+export function BranchOptions({ ancestors, selected, select }: {
   ancestors: Branch[];
   selected: string;
   select: (path: Branch[]) => void;

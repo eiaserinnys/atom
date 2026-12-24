@@ -138,6 +138,9 @@ export function registerOidcLogin(app: FastifyInstance, secret: Uint8Array, fron
       reply.setCookie(JWT_COOKIE_NAME, session, {
         ...getJwtCookieOptions(process.env['NODE_ENV']), maxAge: SESSION_SECONDS,
       });
+      req.mutationCaller = {
+        subject: "user", id: user.id, accessScope: user.access_scope ?? "all", canWrite: user.role !== "viewer",
+      };
       return reply.redirect(frontend || '/');
     } catch {
       return reply.redirect(errorUrl('oidc_failed'));
