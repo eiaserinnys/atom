@@ -367,7 +367,7 @@ export async function moveNode(
     const requestedParent = opts.parent_node_id === undefined
       ? oldNode.parent_node_id
       : opts.parent_node_id;
-    await requireVisibleParent(client, caller, requestedParent);
+    await requireVisibleParent(client, caller, requestedParent, opts.parent_node_id === undefined);
     const effectiveParent = await resolveWriteParentNodeId(client, requestedParent);
     await requireMoveWrite(client, caller, oldNode, effectiveParent, opts.before, opts.after);
     // Validate before position resolution, which may rekey siblings.

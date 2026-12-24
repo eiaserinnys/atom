@@ -83,20 +83,14 @@ export function useTreeDragAndDrop({ roots, onMove }: UseTreeDragAndDropArgs) {
     const overRect = over.rect;
 
     const currentPointerY = pointerYRef.current;
-    if (currentPointerY === null || !overRect) {
-      const fallbackZone: DropZone = overNode.card.card_type === 'structure' ? 'into' : 'above';
-      setOverId(overNode.id);
-      setDropZone(fallbackZone);
-      dropZoneRef.current = fallbackZone;
+    const isStructure = overNode.card.card_type === 'structure';
+    const zone = currentPointerY === null || !overRect
+      ? (isStructure ? 'into' : 'above')
+      : calcDropZone(currentPointerY, overRect.top, overRect.height, isStructure);
+    if (zone === 'into' && overNode.access_level === 'read') {
+      clearDropTarget();
       return;
     }
-
-    const zone = calcDropZone(
-      currentPointerY,
-      overRect.top,
-      overRect.height,
-      overNode.card.card_type === 'structure'
-    );
     setOverId(overNode.id);
     setDropZone(zone);
     dropZoneRef.current = zone;

@@ -155,6 +155,12 @@ describe.each(["postgres", "sqlite"] as const)("branch writes on %s", (backend) 
             expect(await selectNodeById(db, hiddenLink.id)).not.toBeNull();
             const direct = await card(`${transport} writable under hidden parent`, hiddenParent.node_id);
             await grant(direct.node_id, "write");
+            const deniedMove = await run("PUT", `/tree/${direct.node_id}/move`, "move_node", { node_id: direct.node_id, to: "end" }, 403);
+            expect(deniedMove).not.toContain(hiddenParent.node_id);
+            const deniedBatch = await run("POST", "/batch", "batch_op", {
+              moves: [{ node_id: direct.node_id, to: "end" }],
+            }, 403);
+            expect(deniedBatch).not.toContain(hiddenParent.node_id);
             const updated = await run("PATCH", `/tree/${direct.node_id}`, "update_node", { node_id: direct.node_id, journal_limit: 2 }, 200);
             expect(JSON.parse(updated)).toMatchObject({ parent_node_id: null, access_level: "write" });
             expect(updated).not.toContain(hiddenParent.node_id);

@@ -72,7 +72,6 @@ function TreeNodeComponent({ node, selectedNodeId, onSelect, searchRanks = {}, d
   // "droppable-" prefix를 붙여 충돌을 방지한다.
   const { setNodeRef: setDroppableRef } = useDroppable({
     id: `droppable-${node.id}`,
-    disabled: node.access_level === 'read',
     data: { node },
   });
 

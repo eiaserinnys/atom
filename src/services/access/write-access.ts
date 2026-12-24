@@ -101,6 +101,13 @@ async function requireVisibleNode(db: Queryable, caller: BranchCaller, id: strin
   return level;
 }
 
-export async function requireVisibleParent(db: Queryable, caller: BranchCaller | undefined, id: string | null): Promise<void> {
-  if (caller?.accessScope === "branches" && id !== null) await requireVisibleNode(db, caller, id);
+export async function requireVisibleParent(
+  db: Queryable, caller: BranchCaller | undefined, id: string | null, implicit = false,
+): Promise<void> {
+  if (caller?.accessScope !== "branches" || id === null) return;
+  if (implicit) {
+    if (await nodeAccessLevel(db, caller, id) === "none") throw writeRequired();
+    return;
+  }
+  await requireVisibleNode(db, caller, id);
 }

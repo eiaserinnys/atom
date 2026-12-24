@@ -46,7 +46,9 @@ export async function processBatchMoves({
     }
 
     const requestedParent = resolveMoveParent(item, oldNode.parent_node_id, tempIdToNodeId);
-    await requireVisibleParent(db, caller, requestedParent);
+    await requireVisibleParent(
+      db, caller, requestedParent, item.new_parent_node_id === undefined && item.parent_temp_id === undefined,
+    );
     const effectiveParent = item.parent_temp_id !== undefined
       ? requestedParent
       : await resolveWriteParentNodeId(db, requestedParent);

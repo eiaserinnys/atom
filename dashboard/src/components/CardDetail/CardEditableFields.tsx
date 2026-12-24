@@ -133,7 +133,7 @@ export function CardEditableFields({
           </div>
         ) : (
           <div
-            className="text-base text-foreground -mx-2 px-2 py-1.5 border border-transparent"
+            className={`text-base text-foreground -mx-2 px-2 py-1.5 border border-transparent${readOnly ? "" : " cursor-pointer transition-colors hover:border-border hover:bg-muted"}`}
             onClick={readOnly ? undefined : onStartContentEdit}
             onKeyDown={readOnly ? undefined : (event) => startEditOnKeyboard(event, onStartContentEdit)}
             role={readOnly ? undefined : "button"}
