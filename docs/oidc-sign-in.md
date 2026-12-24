@@ -12,9 +12,15 @@ Use HTTPS for deployed instances.
 
 Atom uses the provider’s UserInfo endpoint when the ID token omits the email.
 The provider must share an email to start a new account or request a link.
+Atom rejects sign-in if the ID token or a fetched UserInfo response reports
+`email_verified: false`. Providers may omit the claim.
 
-New accounts start with Selected branches and can read branches shared with
-everyone. If an email matches an existing account, an Atom admin must confirm
+Anyone who can sign in through the provider can enroll in Atom. New accounts
+start with Selected branches and can read branches shared with Everyone.
+Use a provider that restricts enrollment to people you trust. Avoid providers
+that let anyone sign up.
+
+If an email matches an existing account, an Atom admin must confirm
 the pending link in the users page. Confirm only after checking that the issuer
 and subject belong to the intended account.
 
@@ -23,7 +29,8 @@ contain the JSON boolean `true` under that claim to grant Admin. Atom preserves
 the last active Admin. With the setting absent, manage roles in Atom.
 
 OIDC sessions last eight hours. A configured administrator password remains
-available alongside OIDC. Removing the password ends sessions issued through
+available alongside OIDC when neither Google nor Slack is configured.
+Atom ignores the password whenever Google or Slack is configured. Removing the password ends sessions issued through
 that password.
 
 Before enabling OIDC on a fresh install, configure an administrator password

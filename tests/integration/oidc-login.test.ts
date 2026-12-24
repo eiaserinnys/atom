@@ -53,6 +53,7 @@ it.each(['sqlite', 'postgres'] as const)('validates OIDC responses and UserInfo 
       sub: variant === 'userinfo_mismatch' ? 'another-person' : 'person',
       email: variant === 'missing_email' ? undefined : 'person@example.com',
       name: 'Provider Name',
+      email_verified: variant === 'userinfo_unverified' ? false : undefined,
     };
   });
   provider.get('/keys', () => ({ keys: [{ ...jwk, kid: 'fixture', alg: 'RS256' }] }));
@@ -63,6 +64,8 @@ it.each(['sqlite', 'postgres'] as const)('validates OIDC responses and UserInfo 
       .toBe(authorization.searchParams.get('code_challenge'));
     expect(req.headers.authorization).toBe('Basic ' + Buffer.from('atom:fixture').toString('base64'));
     const id_token = await new SignJWT({
+      email: variant === 'token_unverified' ? 'person@example.com' : undefined,
+      email_verified: variant === 'token_unverified' ? false : undefined,
       nonce: variant === 'nonce' ? 'wrong' : authorization.searchParams.get('nonce'),
     })
       .setIssuer(variant === 'issuer' ? 'https://wrong.example' : issuer)
@@ -134,7 +137,7 @@ it.each(['sqlite', 'postgres'] as const)('validates OIDC responses and UserInfo 
       process.env["DASHBOARD_ADMIN_PASSWORD"] = "rotated-fixture-password";
       orch.status.enabled = false;
       expect((await passwordLogin()).statusCode).toBe(403);
-      for (variant of ['state', 'nonce', 'issuer', 'audience', 'signature', 'userinfo_mismatch', 'missing_email', 'valid']) {
+      for (variant of ['state', 'nonce', 'issuer', 'audience', 'signature', 'userinfo_mismatch', 'token_unverified', 'userinfo_unverified', 'missing_email', 'valid']) {
         const start = await app.inject('/api/auth/oidc');
         authorization = new URL(start.headers.location!);
         const state = variant === 'state' ? 'wrong' : authorization.searchParams.get('state');
@@ -165,7 +168,7 @@ it.each(['sqlite', 'postgres'] as const)('validates OIDC responses and UserInfo 
         expect(user?.display_name).toBe('Provider Name');
         delete process.env["DASHBOARD_ADMIN_PASSWORD"];
         expect((await status()).json()).toMatchObject({ authenticated: true });
-        expect(userInfoCalls).toBe(3);
+        expect(userInfoCalls).toBe(4);
         const publicNode = await branch(db, "Public");
         const privateNode = await branch(db, "Private");
         await db.query("INSERT INTO branch_grants (id, node_id, everyone, level) VALUES ($1, $2, TRUE, 'read')", [randomUUID(), publicNode]);

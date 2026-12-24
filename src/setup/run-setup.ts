@@ -3,7 +3,7 @@ import path from 'node:path';
 import { randomBytes } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { parse } from 'dotenv';
-import { getDashboardAdminPassword, oidcEnabled, resolveAuthMode } from '../api/auth-mode.js';
+import { getDashboardAdminPassword, googleOrSlackEnabled } from '../api/auth-mode.js';
 import {
   planPasswordSave,
   readEnvFileContent,
@@ -41,7 +41,7 @@ export async function runSetup(io: SetupIo, options: SetupOptions): Promise<numb
   const existing = readEnvFileContent(envFile);
   const effective = { ...process.env, ...(existing === undefined ? {} : parse(existing)) };
 
-  if (resolveAuthMode(effective) === 'oauth' && !oidcEnabled(effective)) {
+  if (googleOrSlackEnabled(effective)) {
     io.out('An OAuth provider is configured, so the administrator password is not used. Nothing was changed.');
     return 0;
   }

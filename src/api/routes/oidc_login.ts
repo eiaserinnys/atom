@@ -106,6 +106,7 @@ export function registerOidcLogin(app: FastifyInstance, secret: Uint8Array, fron
       const { payload } = await jwtVerify(token.id_token, config.keys, {
         issuer, audience: clientId, requiredClaims: ['sub', 'iat', 'exp', 'nonce'],
       });
+      if (payload['email_verified'] === false) return reply.redirect(errorUrl('oidc_failed'));
       if (payload['nonce'] !== flow['nonce'] || !payload.sub ||
           ((Array.isArray(payload.aud) && payload.aud.length > 1 || payload['azp'] !== undefined) &&
           payload['azp'] !== clientId)) return reply.redirect(errorUrl('oidc_failed'));
@@ -122,7 +123,7 @@ export function registerOidcLogin(app: FastifyInstance, secret: Uint8Array, fron
         });
         if (!response.ok) return reply.redirect(errorUrl('oidc_failed'));
         const profile = await response.json() as Record<string, unknown>;
-        if (profile['sub'] !== payload.sub) return reply.redirect(errorUrl('oidc_failed'));
+        if (profile['sub'] !== payload.sub || profile['email_verified'] === false) return reply.redirect(errorUrl('oidc_failed'));
         email = typeof profile['email'] === 'string' ? profile['email'].trim() : undefined;
         name ??= typeof profile['name'] === 'string' ? profile['name'] : undefined;
       }

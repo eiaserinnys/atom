@@ -1,4 +1,4 @@
-import { getDashboardAdminPassword, oidcRequiredKeys, oidcEnabled, resolveAuthMode } from "./auth-mode.js";
+import { getDashboardAdminPassword, oidcRequiredKeys, oidcEnabled, passwordLoginEnabled, resolveAuthMode } from "./auth-mode.js";
 
 export type StartupEnvironment = Record<string, string | undefined>;
 
@@ -88,7 +88,7 @@ export function inspectStartupConfig(env: StartupEnvironment, source: StartupCon
   return {
     errors: failures.map(({ message }) => message),
     failures,
-    warning: mode === "oauth" && passwordConfigured && !oidcEnabled(env)
+    warning: mode === "oauth" && passwordConfigured && !passwordLoginEnabled(env)
       ? "DASHBOARD_ADMIN_PASSWORD is ignored because an OAuth provider is configured."
       : undefined,
   };

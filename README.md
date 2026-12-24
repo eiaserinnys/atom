@@ -310,13 +310,13 @@ Authentication modes are resolved in this order:
 
 | Priority | Mode | Configuration |
 | --- | --- | --- |
-| 1 | OAuth | Google, Slack, or OpenID Connect is configured. The password is available when OpenID Connect is enabled. |
+| 1 | OAuth | Google, Slack, or OpenID Connect is configured. The password is available when OpenID Connect is the only OAuth provider. |
 | 2 | Password | `DASHBOARD_ADMIN_PASSWORD` is nonblank after trimming; requires `JWT_SECRET`. |
 | 3 | Bypass | `AUTH_BYPASS=1`: development on this computer only; the server listens on `127.0.0.1` and gives every request `admin` access. Not for real use. |
 
 The server refuses to start when none of the three is configured. `npm run setup` chooses the administrator password.
 
-[OpenID Connect sign-in](docs/oidc-sign-in.md) works alongside the configured password and existing providers. Run `npm run setup` to set or change the password with OIDC enabled.
+[OpenID Connect sign-in](docs/oidc-sign-in.md) works alongside existing providers. When neither Google nor Slack is configured, run `npm run setup` to set or change the password for use alongside OIDC.
 
 Password and bypass cannot be enabled together. Password mode creates the first administrator as `owner@local` and preserves an existing account's role and active state. Login is limited to ten failed attempts per IP in a 60-second window. Session cookies are marked `Secure` when the first `X-Forwarded-Proto` value is `https`, or the request itself uses HTTPS when that header is absent. Set `DASHBOARD_DIR` to a built dashboard directory to have the API serve its static files and client routes; `API_HOST` optionally overrides the listen host.
 
@@ -490,7 +490,7 @@ The settings window writes the repository-root `.env` through `PUT /api/config/e
 | `ATOM_ENV_FILE` | (unset) | Path of the env file to load instead of the repository-root `.env`. Read from the shell only (a value inside `.env` has no effect). `GET` and `PUT /api/config/env` still read and write the repository-root `.env`; changing the administrator password writes the file this variable names. |
 | `GIT_COMMIT_SHA`, `BUILD_DATE` | `dev`, `unknown` outside Docker; `unknown`, `unknown` in the Docker image | Build identifiers that `GET /api/version` returns as `commit` and `buildDate`. `Dockerfile.backend` bakes them into the image from build arguments whose default is `unknown`; the `dev` fallback applies only when the variable is unset. |
 | `DASHBOARD_DIR` | (unset) | Built dashboard directory (must contain `index.html`) that the API serves as static files and client routes. |
-| `DASHBOARD_ADMIN_PASSWORD` | (unset) | Installation password for dashboard login, written by `npm run setup`. Requires `JWT_SECRET`, cannot be combined with `AUTH_BYPASS=1`, and is ignored when only Google or Slack OAuth is configured. An administrator can change it in the settings window, which rewrites this line in the loaded env file (see Changing the administrator password). |
+| `DASHBOARD_ADMIN_PASSWORD` | (unset) | Installation password for dashboard login, written by `npm run setup`. Requires `JWT_SECRET`, cannot be combined with `AUTH_BYPASS=1`, and is ignored whenever Google or Slack OAuth is configured. An administrator can change it in the settings window, which rewrites this line in the loaded env file (see Changing the administrator password). |
 | `VITE_API_BASE_URL` | `""` (same origin) | API base URL used by the dashboard when running the Vite dev server on a separate port. |
 | `FRONTEND_URL` | (unset) | Allowed CORS origin and post-OAuth redirect URL (required when Google or Slack OAuth is enabled). |
 | `AUTH_BYPASS` | (unset) | Set to `1` for development on this computer only: the server listens on `127.0.0.1` and every request runs with `admin` access. Not for real use. Combining it with an OAuth provider or `DASHBOARD_ADMIN_PASSWORD` stops startup. |

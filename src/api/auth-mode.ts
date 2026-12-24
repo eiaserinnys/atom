@@ -4,9 +4,13 @@ export function getDashboardAdminPassword(env: NodeJS.ProcessEnv = process.env):
   return env['DASHBOARD_ADMIN_PASSWORD']?.trim() || undefined;
 }
 
+export function googleOrSlackEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
+  return Boolean(env['GOOGLE_CLIENT_ID'] || env['SLACK_CLIENT_ID']);
+}
+
 /** undefined when no login method is configured; the server refuses to start in that case. */
 export function resolveAuthMode(env: NodeJS.ProcessEnv = process.env): AuthMode | undefined {
-  if (env['GOOGLE_CLIENT_ID'] || env['SLACK_CLIENT_ID'] || oidcEnabled(env)) return 'oauth';
+  if (googleOrSlackEnabled(env) || oidcEnabled(env)) return 'oauth';
   if (getDashboardAdminPassword(env)) return 'password';
   if (env['AUTH_BYPASS'] === '1') return 'bypass';
   return undefined;
@@ -23,5 +27,5 @@ export function oidcEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
 }
 
 export function passwordLoginEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
-  return Boolean(getDashboardAdminPassword(env)) && (oidcEnabled(env) || resolveAuthMode(env) === 'password');
+  return Boolean(getDashboardAdminPassword(env)) && !googleOrSlackEnabled(env);
 }
