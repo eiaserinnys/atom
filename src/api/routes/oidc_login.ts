@@ -2,7 +2,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import type { FastifyInstance } from 'fastify';
 import { createRemoteJWKSet, jwtVerify, SignJWT } from 'jose';
 import { getDb } from '../../db/client.js';
-import { signInWithIdentity } from '../../db/queries/users.js';
+import { findUserByConfirmedIdentity, signInWithIdentity } from '../../db/queries/users.js';
 import { getStateCookieOptions, getJwtCookieOptions, JWT_COOKIE_NAME } from './auth_helpers.js';
 
 const FLOW_COOKIE = 'atom_oidc_flow';
@@ -39,6 +39,7 @@ export function registerOidcLogin(app: FastifyInstance, secret: Uint8Array, fron
     return {
       authorization: endpoint(metadata['authorization_endpoint']),
       token: endpoint(metadata['token_endpoint']),
+      userinfo: metadata['userinfo_endpoint'] === undefined ? undefined : endpoint(metadata['userinfo_endpoint']),
       keys: createRemoteJWKSet(endpoint(metadata['jwks_uri'])),
       post,
     };
@@ -100,7 +101,7 @@ export function registerOidcLogin(app: FastifyInstance, secret: Uint8Array, fron
         method: 'POST', headers, body, redirect: 'error', signal: AbortSignal.timeout(5000),
       });
       if (!exchange.ok) return reply.redirect(errorUrl('oidc_failed'));
-      const token = await exchange.json() as { id_token?: string };
+      const token = await exchange.json() as { id_token?: unknown; access_token?: unknown };
       if (typeof token.id_token !== 'string') return reply.redirect(errorUrl('oidc_failed'));
       const { payload } = await jwtVerify(token.id_token, config.keys, {
         issuer, audience: clientId, requiredClaims: ['sub', 'iat', 'exp', 'nonce'],
@@ -109,10 +110,25 @@ export function registerOidcLogin(app: FastifyInstance, secret: Uint8Array, fron
           ((Array.isArray(payload.aud) && payload.aud.length > 1 || payload['azp'] !== undefined) &&
           payload['azp'] !== clientId)) return reply.redirect(errorUrl('oidc_failed'));
 
-      const user = await signInWithIdentity(getDb(), {
-        issuer, subject: payload.sub,
-        email: typeof payload['email'] === 'string' ? payload['email'].trim() : undefined,
-        name: typeof payload['name'] === 'string' ? payload['name'] : undefined,
+      const db = getDb();
+      let email = typeof payload['email'] === 'string' ? payload['email'].trim() : undefined;
+      let name = typeof payload['name'] === 'string' ? payload['name'] : undefined;
+      if (!email && config.userinfo && typeof token.access_token === 'string' &&
+          !await findUserByConfirmedIdentity(db, issuer, payload.sub)) {
+        const response = await fetch(config.userinfo, {
+          headers: { Authorization: 'Bearer ' + token.access_token },
+          redirect: 'error',
+          signal: AbortSignal.timeout(5000),
+        });
+        if (!response.ok) return reply.redirect(errorUrl('oidc_failed'));
+        const profile = await response.json() as Record<string, unknown>;
+        if (profile['sub'] !== payload.sub) return reply.redirect(errorUrl('oidc_failed'));
+        email = typeof profile['email'] === 'string' ? profile['email'].trim() : undefined;
+        name ??= typeof profile['name'] === 'string' ? profile['name'] : undefined;
+      }
+
+      const user = await signInWithIdentity(db, {
+        issuer, subject: payload.sub, email, name,
         admin: adminClaim ? payload[adminClaim] === true : undefined,
       });
       if (typeof user === 'string') return reply.redirect(errorUrl(user));

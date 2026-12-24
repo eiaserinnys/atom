@@ -27,6 +27,8 @@ try {
   const link = page.getByRole('link', { name: 'Sign in with Example Identity' });
   await expect(link).toHaveAttribute('href', '/api/auth/oidc');
   await page.screenshot({ path: path.join(output, 'oidc-login.png') });
+  await page.goto(new URL("?auth_error=missing_email", url).href);
+  await expect(page.getByRole("alert")).toContainText("did not share an email address");
 
   authenticated = true;
   await page.reload();

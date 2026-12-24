@@ -32,7 +32,7 @@ it('reports missing OIDC settings and rejects bypass', () => {
   ]));
 });
 
-it('validates OIDC responses and uses active, eight-hour Atom sessions', async () => {
+it.each(['sqlite', 'postgres'] as const)('validates OIDC responses and UserInfo on %s', async backend => {
   const keys = await generateKeyPair('RS256');
   const other = await generateKeyPair('RS256');
   const jwk = await exportJWK(keys.publicKey);
@@ -42,9 +42,19 @@ it('validates OIDC responses and uses active, eight-hour Atom sessions', async (
   let issuer: string;
   let authorization: URL;
   let variant = '';
+  let userInfoCalls = 0;
   provider.get('/.well-known/openid-configuration', () => ({
-    issuer, authorization_endpoint: issuer + '/authorize', token_endpoint: issuer + '/token', jwks_uri: issuer + '/keys',
+    issuer, authorization_endpoint: issuer + '/authorize', token_endpoint: issuer + '/token', jwks_uri: issuer + '/keys', userinfo_endpoint: issuer + '/userinfo',
   }));
+  provider.get('/userinfo', req => {
+    userInfoCalls++;
+    expect(req.headers.authorization).toBe('Bearer fixture-access');
+    return {
+      sub: variant === 'userinfo_mismatch' ? 'another-person' : 'person',
+      email: variant === 'missing_email' ? undefined : 'person@example.com',
+      name: 'Provider Name',
+    };
+  });
   provider.get('/keys', () => ({ keys: [{ ...jwk, kid: 'fixture', alg: 'RS256' }] }));
   provider.addContentTypeParser('application/x-www-form-urlencoded', { parseAs: 'string' }, (_req, body, done) => done(null, body));
   provider.post('/token', async req => {
@@ -54,13 +64,12 @@ it('validates OIDC responses and uses active, eight-hour Atom sessions', async (
     expect(req.headers.authorization).toBe('Basic ' + Buffer.from('atom:fixture').toString('base64'));
     const id_token = await new SignJWT({
       nonce: variant === 'nonce' ? 'wrong' : authorization.searchParams.get('nonce'),
-      email: 'person@example.com',
     })
       .setIssuer(variant === 'issuer' ? 'https://wrong.example' : issuer)
       .setAudience(variant === 'audience' ? 'wrong' : 'atom').setSubject('person')
       .setIssuedAt().setExpirationTime('5m').setProtectedHeader({ alg: 'RS256', kid: 'fixture' })
       .sign(variant === 'signature' ? other.privateKey : keys.privateKey);
-    return { id_token };
+    return { id_token, access_token: 'fixture-access' };
   });
   try {
     issuer = await provider.listen({ host: '127.0.0.1', port: 0 });
@@ -70,7 +79,7 @@ it('validates OIDC responses and uses active, eight-hour Atom sessions', async (
       FRONTEND_URL: 'https://atom.example', JWT_SECRET: 'oidc-fixture-session-secret',
       DASHBOARD_ADMIN_PASSWORD: "oidc-fixture-password", ...orch.env,
     };
-    await withMigration017('sqlite', async (db, upgrade) => {
+    await withMigration017(backend, async (db, upgrade) => {
       await upgrade();
       setDb(db);
       await app.register(cookie);
@@ -84,9 +93,39 @@ it('validates OIDC responses and uses active, eight-hour Atom sessions', async (
       const passwordCookie = passwordSession.cookies.find(entry => entry.name === "atom_auth")!;
       expect((await app.inject({ url: "/api/auth/status", cookies: { atom_auth: passwordCookie.value } })).json())
         .toMatchObject({ authenticated: true, role: "admin" });
+      const redirectUri = 'http://127.0.0.1:49200/callback';
+      const client = await app.inject({
+        method: 'POST', url: '/api/auth/oauth/register', payload: { redirect_uris: [redirectUri] },
+      });
+      expect(client.statusCode).toBe(201);
+      const clientId = client.json().client_id;
+      const verifier = 'fixture-password-session-code-verifier';
+      const authorize = await app.inject({
+        url: '/api/auth/oauth/authorize?' + new URLSearchParams({
+          client_id: clientId, redirect_uri: redirectUri, state: 'fixture',
+          response_type: 'code', code_challenge_method: 'S256',
+          code_challenge: createHash('sha256').update(verifier).digest('base64url'),
+        }),
+        cookies: { atom_auth: passwordCookie.value },
+      });
+      const code = new URL(authorize.headers.location!).searchParams.get('code');
+      const exchange = (payload: Record<string, unknown>) => app.inject({
+        method: 'POST', url: '/api/auth/oauth/token', payload: { client_id: clientId, ...payload },
+      });
+      const tokens = await exchange({
+        grant_type: 'authorization_code', code, redirect_uri: redirectUri, code_verifier: verifier,
+      });
+      expect(tokens.statusCode).toBe(200);
+      const refresh = () => exchange({ grant_type: 'refresh_token', refresh_token: tokens.json().refresh_token });
+      expect((await refresh()).statusCode).toBe(200);
+      process.env['DASHBOARD_ADMIN_PASSWORD'] = 'rotated-fixture-password';
+      expect((await refresh()).json()).toEqual({ error: 'invalid_grant' });
+      expect((await app.inject({
+        url: '/api/auth/status', headers: { Authorization: 'Bearer ' + tokens.json().access_token },
+      })).json()).toEqual({ authenticated: false });
       orch.status.enabled = false;
       expect((await passwordLogin()).statusCode).toBe(403);
-      for (variant of ['state', 'nonce', 'issuer', 'audience', 'signature', 'valid']) {
+      for (variant of ['state', 'nonce', 'issuer', 'audience', 'signature', 'userinfo_mismatch', 'missing_email', 'valid']) {
         const start = await app.inject('/api/auth/oidc');
         authorization = new URL(start.headers.location!);
         const state = variant === 'state' ? 'wrong' : authorization.searchParams.get('state');
@@ -99,6 +138,8 @@ it('validates OIDC responses and uses active, eight-hour Atom sessions', async (
         if (variant !== 'valid') {
           expect(auth).toBeUndefined();
           expect(result.headers.location).toContain('auth_error=');
+          if (variant === 'missing_email') expect(result.headers.location).toContain('auth_error=missing_email');
+          expect((await db.query("SELECT id FROM users WHERE email = 'person@example.com'")).rows).toHaveLength(0);
           continue;
         }
         expect(auth?.maxAge).toBe(28800);
@@ -112,6 +153,8 @@ it('validates OIDC responses and uses active, eight-hour Atom sessions', async (
           jest.useRealTimers();
         }
         const user = await findUserByConfirmedIdentity(db, issuer, 'person');
+        expect(user?.display_name).toBe('Provider Name');
+        expect(userInfoCalls).toBe(3);
         const publicNode = await branch(db, "Public");
         const privateNode = await branch(db, "Private");
         await db.query("INSERT INTO branch_grants (id, node_id, everyone, level) VALUES ($1, $2, TRUE, 'read')", [randomUUID(), publicNode]);

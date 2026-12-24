@@ -4,6 +4,13 @@ import { Spinner } from '../components/Spinner';
 import { submitPasswordLogin } from '../api/passwordLogin';
 
 const BASE_URL = import.meta.env.VITE_API_BASE_URL ?? '';
+const oidcErrors: Record<string, string> = {
+  link_pending: "Ask an Atom admin to confirm your sign-in link.",
+  missing_email: "Your sign-in provider did not share an email address. Ask your identity administrator for help.",
+  deactivated: "Your Atom account is disabled. Ask an Atom admin for access.",
+  invalid_state: "This sign-in attempt expired or could not be verified. Try signing in again.",
+  oidc_failed: "Sign-in with your identity provider failed. Try again or contact your administrator.",
+};
 
 interface AuthProviders {
   google: boolean;
@@ -15,6 +22,8 @@ interface AuthProviders {
 export function LoginPage() {
   const { t } = useTranslation();
   const [providers, setProviders] = useState<AuthProviders | null>(null);
+  const authError = new URLSearchParams(window.location.search).get("auth_error");
+  const oidcError = authError && Object.hasOwn(oidcErrors, authError) ? oidcErrors[authError] : undefined;
   const [password, setPassword] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<'invalid' | 'rate_limited' | 'error' | null>(null);
@@ -73,8 +82,8 @@ export function LoginPage() {
               {t("login.sign_in_oidc", { provider: providers.oidc, defaultValue: "Sign in with {{provider}}" })}
             </a>
           )}
-          {new URLSearchParams(window.location.search).get("auth_error") === "link_pending" && (
-            <p role="alert" className="text-sm text-foreground">{t("login.link_pending", { defaultValue: "Ask an Atom admin to confirm your sign-in link." })}</p>
+          {providers?.oidc && oidcError && (
+            <p role="alert" className="text-sm text-foreground">{t(`login.oidc_error_${authError}`, { defaultValue: oidcError })}</p>
           )}
 
           {providers?.password === true && (

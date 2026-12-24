@@ -68,7 +68,7 @@ The server does not start without a login method, so run this once before the fi
   ```
 
 - **A password is already set.** The command asks whether to change it (the default is no). With `--password-stdin` on a pipe or a file it changes it without asking; on a terminal it asks as it does without the option.
-- **OAuth is configured** (`GOOGLE_CLIENT_ID` or `SLACK_CLIENT_ID`). The password is not used, so the command changes nothing and exits with `0`.
+- **Google or Slack OAuth is configured without OpenID Connect** (`GOOGLE_CLIENT_ID` or `SLACK_CLIENT_ID`). The password is not used, so the command changes nothing and exits with `0`.
 - **`AUTH_BYPASS=1` is set.** The server does not accept a password together with it, so the command stops and asks you to remove that line first.
 
 `.env.example` sets `API_PORT=4200` and leaves `DATABASE_URL` commented out, so the server uses SQLite at `./atom.db`. Set `SQLITE_PATH` to use a different file path.
@@ -310,35 +310,38 @@ Authentication modes are resolved in this order:
 
 | Priority | Mode | Configuration |
 | --- | --- | --- |
-| 1 | OAuth | `GOOGLE_CLIENT_ID` or `SLACK_CLIENT_ID` is set; the installation password is ignored. |
+| 1 | OAuth | Google, Slack, or OpenID Connect is configured. The password is available when OpenID Connect is enabled. |
 | 2 | Password | `DASHBOARD_ADMIN_PASSWORD` is nonblank after trimming; requires `JWT_SECRET`. |
 | 3 | Bypass | `AUTH_BYPASS=1`: development on this computer only; the server listens on `127.0.0.1` and gives every request `admin` access. Not for real use. |
 
 The server refuses to start when none of the three is configured. `npm run setup` chooses the administrator password.
 
+[OpenID Connect sign-in](docs/oidc-sign-in.md) works alongside the configured password and existing providers. Run `npm run setup` to set or change the password with OIDC enabled.
+
 Password and bypass cannot be enabled together. Password mode creates the first administrator as `owner@local` and preserves an existing account's role and active state. Login is limited to ten failed attempts per IP in a 60-second window. Session cookies are marked `Secure` when the first `X-Forwarded-Proto` value is `https`, or the request itself uses HTTPS when that header is absent. Set `DASHBOARD_DIR` to a built dashboard directory to have the API serve its static files and client routes; `API_HOST` optionally overrides the listen host.
 
 #### Changing the administrator password
 
-In password mode, an administrator changes the password in the settings window: **Settings > Auth > Administrator password**. Enter the current password, the new password, and the new password again. The group appears only in password mode. The new password takes effect immediately without a restart, and no restart notice appears.
+When password sign-in is enabled, an administrator changes the password in the settings window: **Settings > Auth > Administrator password**. Enter the current password, the new password, and the new password again.  The new password takes effect immediately without a restart, and no restart notice appears.
 
-- **Other sign-ins end.** Every browser session, MCP OAuth access token, refresh token and unused authorization code that was issued under the old password stops working. The browser that changed the password receives a new session cookie and stays signed in. Google and Slack sessions (OAuth mode) and agent API keys are not affected.
+- **Other sign-ins end.** Every browser session, MCP OAuth access token, refresh token and unused authorization code that was issued under the old password stops working. The browser that changed the password receives a new session cookie and stays signed in. OIDC, Google, and Slack browser sessions and agent API keys are unaffected.
 - **Where it is stored.** The `DASHBOARD_ADMIN_PASSWORD` line is rewritten in the file named by `ATOM_ENV_FILE` if that variable is set, otherwise in the repository-root `.env`. Other lines and comments are left as they are, and the line is added if it is missing. If the file cannot be written, the change is refused and the old password keeps working.
 - **`ATOM_ENV_FILE` must come from the shell.** At startup only the shell's `ATOM_ENV_FILE` chooses the file to load. If the variable is written only inside `.env`, the server still loads the repository-root `.env`, but the password change writes to the file that line names, so after a restart the old password in `.env` is back. Pass `ATOM_ENV_FILE` as a shell or container environment variable, never as a line in an env file.
 - **Containers.** The file is written inside the container, so it must be on a path that survives recreating the container (for example a mounted volume, pointed to by `ATOM_ENV_FILE`). Otherwise a recreated container starts again with the password from its original environment.
 - **Rules.** 8 to 256 characters, not blank, no leading or trailing whitespace, no line breaks, and different from the current password (same-value changes are refused with `400`, because they would end no sessions). A password is also refused when it cannot be written so that the loader reads back exactly that value and leaves every other key of the file unchanged; for example one that contains `#` together with all three quote characters (`'`, `"` and a backtick). The server checks this by parsing the whole file with the loader's parser before writing. Wrong current passwords count toward the same failure limit as sign-in (ten per IP in 60 seconds, then `429`).
 
-The same operation is available as `POST /api/auth/password` with `{ "current_password": "...", "new_password": "..." }` and the administrator's session cookie. It returns `404` outside password mode, `401` with `code: "SESSION_INVALID"` without a valid session (including one ended by a password change elsewhere), `403` for a non-administrator, `400` with `{ error, code: "INVALID_INPUT" }` for a rejected new password and `code: "SAME_PASSWORD"` for the current password, `401` with `code: "INVALID_CURRENT_PASSWORD"` for a wrong current password, `429` with `Retry-After`, and `500` with `code: "ENV_FILE_WRITE_FAILED"`.
+The same operation is available as `POST /api/auth/password` with `{ "current_password": "...", "new_password": "..." }` and the administrator's session cookie. It returns `404` when password sign-in is unavailable, `401` with `code: "SESSION_INVALID"` without a valid session (including one ended by a password change elsewhere), `403` for a non-administrator, `400` with `{ error, code: "INVALID_INPUT" }` for a rejected new password and `code: "SAME_PASSWORD"` for the current password, `401` with `code: "INVALID_CURRENT_PASSWORD"` for a wrong current password, `429` with `Retry-After`, and `500` with `code: "ENV_FILE_WRITE_FAILED"`.
 
 Browser API access is denied by default:
 
 - **Browser routes need a session**: Browser API routes that need a session cookie return `401` without one. This rule does not cover public routes such as `/api/health` and `/api/auth/*`. Agent routes (`/mcp`, `/api/cards`, `/api/tree`) authenticate with an API key instead.
 - **Startup configuration validation**: At startup, `src/api/startup-config.ts` refuses to start (and names what is wrong) in these cases:
   - No login method is configured: no OAuth provider, no `DASHBOARD_ADMIN_PASSWORD`, and no `AUTH_BYPASS=1`. The notice points to `npm run setup` and names the env file that was read.
-  - `AUTH_BYPASS=1` is set together with `GOOGLE_CLIENT_ID` or `SLACK_CLIENT_ID`.
+  - `AUTH_BYPASS=1` is set together with any OAuth provider.
   - `AUTH_BYPASS=1` is set together with `DASHBOARD_ADMIN_PASSWORD`.
   - `GOOGLE_CLIENT_ID` is set but `GOOGLE_CLIENT_SECRET`, `GOOGLE_CALLBACK_URL`, `JWT_SECRET`, or `FRONTEND_URL` is missing.
   - `SLACK_CLIENT_ID` is set but `SLACK_CLIENT_SECRET`, `SLACK_CALLBACK_URL`, `JWT_SECRET`, or `FRONTEND_URL` is missing.
+  - Some OpenID Connect settings are present but one of the four required settings or `JWT_SECRET` is missing.
   - Password mode (`DASHBOARD_ADMIN_PASSWORD` without an OAuth provider) has no `JWT_SECRET`.
 - **Google OAuth admission (`ALLOWED_EMAIL`)**: A new Google user can sign in only if their email matches `ALLOWED_EMAIL`. The value can be a single address (`alice@example.com`) or a domain suffix (`@example.com`). At startup, if `ALLOWED_EMAIL` is a full address and no user has that email, `seedMigration()` creates that user as `admin`, even when other users already exist. An empty value, a domain-only value, or the `your-email@...` example is skipped with a warning; set a full address and restart. A user that already exists keeps its role. Users who sign in through Google after that are created as `editor`.
 - **Slack OAuth admission (`SLACK_ALLOWED_TEAM_ID`)**: Creating a new user via Slack sign-in requires `SLACK_ALLOWED_TEAM_ID` to be set and to match the user's Slack workspace team ID. If the variable is empty, new Slack users are rejected. Admitted Slack users are created with the `editor` role.
@@ -487,7 +490,7 @@ The settings window writes the repository-root `.env` through `PUT /api/config/e
 | `ATOM_ENV_FILE` | (unset) | Path of the env file to load instead of the repository-root `.env`. Read from the shell only (a value inside `.env` has no effect). `GET` and `PUT /api/config/env` still read and write the repository-root `.env`; changing the administrator password writes the file this variable names. |
 | `GIT_COMMIT_SHA`, `BUILD_DATE` | `dev`, `unknown` outside Docker; `unknown`, `unknown` in the Docker image | Build identifiers that `GET /api/version` returns as `commit` and `buildDate`. `Dockerfile.backend` bakes them into the image from build arguments whose default is `unknown`; the `dev` fallback applies only when the variable is unset. |
 | `DASHBOARD_DIR` | (unset) | Built dashboard directory (must contain `index.html`) that the API serves as static files and client routes. |
-| `DASHBOARD_ADMIN_PASSWORD` | (unset) | Installation password for dashboard login, written by `npm run setup`. Requires `JWT_SECRET`, cannot be combined with `AUTH_BYPASS=1`, and is ignored when an OAuth provider is configured. An administrator can change it in the settings window, which rewrites this line in the loaded env file (see Changing the administrator password). |
+| `DASHBOARD_ADMIN_PASSWORD` | (unset) | Installation password for dashboard login, written by `npm run setup`. Requires `JWT_SECRET`, cannot be combined with `AUTH_BYPASS=1`, and is ignored when only Google or Slack OAuth is configured. An administrator can change it in the settings window, which rewrites this line in the loaded env file (see Changing the administrator password). |
 | `VITE_API_BASE_URL` | `""` (same origin) | API base URL used by the dashboard when running the Vite dev server on a separate port. |
 | `FRONTEND_URL` | (unset) | Allowed CORS origin and post-OAuth redirect URL (required when Google or Slack OAuth is enabled). |
 | `AUTH_BYPASS` | (unset) | Set to `1` for development on this computer only: the server listens on `127.0.0.1` and every request runs with `admin` access. Not for real use. Combining it with an OAuth provider or `DASHBOARD_ADMIN_PASSWORD` stops startup. |
