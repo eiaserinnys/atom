@@ -17,11 +17,12 @@ grants it can reach nothing. To lift the limit, choose Whole tree and confirm.
 
 ## Give an agent key access to one branch
 
-When creating the key in settings, choose **Selected branches**. Choose Read
-unless the agent needs to make changes. Then select the key in Permissions and
-save a grant on the branch it needs. Use No access for descendants you want to
-exclude. Check the result with the branch inspector. Keys created using the
-existing API with no tree access choice start with Whole tree.
+Open **Settings → Permissions → Create key** and set **Tree access** to
+**Selected branches**. Choose **Read** unless the agent needs to make changes.
+After generating the key, select it in **Permissions** and save a grant on the
+branch it needs. Use **No access** for descendants you want to exclude. Check
+the result with the branch inspector. Keys created from **Settings → API Keys**
+or through the existing API without a tree access choice start with **Whole tree**.
 
 ## Give everyone an instructions branch
 
