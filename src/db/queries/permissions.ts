@@ -18,7 +18,7 @@ export async function setAccessScope(db: Queryable, subject: BranchCaller['subje
   const target = subject === 'user' ? "users" : "agents";
   const eligible = subject === 'user' ? "AND role <> 'admin'" : "";
   const result = await db.query(
-    `UPDATE ${target} SET access_scope = $1 WHERE id = $2 ${eligible} RETURNING id`,
+    `UPDATE ${target} SET access_scope = $1, api_managed = FALSE WHERE id = $2 ${eligible} RETURNING id`,
     [scope, id],
   );
   return result.rows.length > 0;

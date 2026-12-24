@@ -92,7 +92,7 @@ export async function updateUserRole(
   db: Queryable, id: string, role: UserRole
 ): Promise<User | null> {
   const result = await db.query(
-    `UPDATE users SET role = $1 WHERE id = $2 RETURNING *`,
+    `UPDATE users SET role = $1, api_managed = FALSE WHERE id = $2 RETURNING *`,
     [role, id]
   );
   if (result.rows.length === 0) return null;
@@ -103,7 +103,7 @@ export async function updateUserActive(
   db: Queryable, id: string, isActive: boolean
 ): Promise<User | null> {
   const result = await db.query(
-    `UPDATE users SET is_active = $1 WHERE id = $2 RETURNING *`,
+    `UPDATE users SET is_active = $1, api_managed = FALSE WHERE id = $2 RETURNING *`,
     [isActive, id]
   );
   if (result.rows.length === 0) return null;
