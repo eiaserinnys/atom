@@ -512,5 +512,38 @@
     "tab_settings": "Settings",
     "settings_back": "← Settings",
     "tab_search": "Visual search"
+  },
+  "move_requests": {
+    "title": "Move requests",
+    "ask": "Ask to move",
+    "choose": "Choose a destination. After approval, access will follow that destination.",
+    "send": "Send request",
+    "loading": "Loading move requests",
+    "retry": "Could not load requests. Retry",
+    "empty": "No move requests.",
+    "source_unavailable": "Card unavailable",
+    "original": "Original location",
+    "destination_unavailable": "Destination unavailable",
+    "route": "From {{from}} to {{to}}",
+    "requester": "Requested by {{name}}",
+    "access_hint": "Access will follow the destination.",
+    "approve": "Approve",
+    "reject": "Reject",
+    "cancel": "Cancel request",
+    "status": {
+      "pending": "Pending",
+      "approved": "Approved",
+      "rejected": "Rejected",
+      "cancelled": "Cancelled",
+      "closed": "Closed"
+    },
+    "reasons": {
+      "destination_deleted": "The destination no longer exists",
+      "source_deleted": "The card home no longer exists",
+      "branch_changed": "The requested branch changed",
+      "destination_inside_branch": "The destination is now inside the requested branch",
+      "creator_changed": "The branch creator rule no longer holds",
+      "unknown": "The request was closed."
+    }
   }
 }

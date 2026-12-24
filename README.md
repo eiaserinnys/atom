@@ -9,7 +9,7 @@
 
 **A knowledge base of the agents, by the agents, for the agents.**
 
-`atom` organizes knowledge as a tree for AI agents to read and write. Agents read and update the tree through 17 Model Context Protocol (MCP) tools or a Fastify REST API. Humans inspect and edit the same tree in a three-panel React dashboard that updates in real time over Server-Sent Events (`GET /events`). The [`skills/`](skills/) directory ships [Agent Skills](#agent-skills) that teach agents how to write cards and keep the tree organized.
+`atom` organizes knowledge as a tree for AI agents to read and write. Agents read and update the tree through 18 Model Context Protocol (MCP) tools or a Fastify REST API. Humans inspect and edit the same tree in a three-panel React dashboard that updates in real time over Server-Sent Events (`GET /events`). The [`skills/`](skills/) directory ships [Agent Skills](#agent-skills) that teach agents how to write cards and keep the tree organized.
 
 ![atom three-panel dashboard](docs/screenshots/overview.png)
 
@@ -141,7 +141,7 @@ Open `http://localhost:5173`. In this mode there is no sign-in and every request
 
 ## Connecting Agents via MCP
 
-Agents can connect to 17 MCP tools via stateless Streamable HTTP (`POST /mcp`) or local `stdio`.
+Agents can connect to 18 MCP tools via stateless Streamable HTTP (`POST /mcp`) or local `stdio`.
 
 ### Streamable HTTP MCP (Recommended)
 
@@ -182,9 +182,9 @@ npm run mcp
 > [!NOTE]
 > `get_card_neighbors` requires the HTTP server's OpenAI embedding service and returns `NEIGHBORS_HTTP_ONLY` when invoked over `stdio`.
 
-### MCP Tool Reference (17 Tools)
+### MCP Tool Reference (18 Tools)
 
-Keys with the `write` scope can call all 17 tools. For `read` keys, the server registers only the query tools marked `read` below.
+Keys with the `write` scope can call all 18 tools. Keys with the `read` scope can call the nine query tools and `request_node_move`. The table marks which tools require `write` scope.
 
 | Category | Tool | Scope | Purpose |
 | :--- | :--- | :--- | :--- |
@@ -199,6 +199,7 @@ Keys with the `write` scope can call all 17 tools. For `read` keys, the server r
 | | `compile_subtree` | `read` | Compile a node and its descendants into a single Markdown document. |
 | | `create_symlink` | `write` | Create a symlink node (`is_symlink = true`) that places an existing card (`card_id`) under `parent_node_id`. |
 | | `move_node` | `write` | Move `node_id` to `parent_node_id` (or keep its current parent) and position it via `before`, `after`, `to`, or the deprecated `position` (an absolute sort key). |
+| | `request_node_move` | `read` or `write` | Ask to move `node_id` under a visible `destination_node_id`. Requires an authenticated Atom person or API key over HTTP. The caller must have created every card in the branch. A signed-in person with write access at the destination can approve or reject the request in the dashboard. |
 | | `update_node` | `write` | Set or clear a node's `journal_limit` (`null` or `0` for unlimited, or a positive integer `N` for the latest `N` children by descending `position`). |
 | | `delete_node` | `write` | Permanently delete `node_id` and everything below it. A card whose only canonical node is in that range is deleted too, with every symlink node of it elsewhere; a card with several canonical nodes, or only symlink nodes, stays while a node of it remains outside the range; a symlink node deleted by itself removes only that link and what is below it, and its card goes only when that was its last node. Returns `{ deleted, deleted_card_ids, deleted_node_count, deleted_link_count }`; `dry_run: true` only reports. |
 | **Search & Eval** | `search_cards` | `read` | Search card titles and content via full-text search (SQLite `fts5` or PostgreSQL `tsvector`/`ts_rank`, default `limit` `20`). Plain words match as word prefixes (`소울스트림` finds `소울스트림에서`, but a fragment from the middle of a word does not match), quoted phrases match whole words in order, `-word` excludes, and `OR` joins alternatives. When the query returns 0 cards, the default `strategy: "auto"` retries with a widened query and marks those results with a `fallback` field. Or search with Jev (`engine: "jev"`, default `limit` `6`). |
@@ -359,11 +360,11 @@ Browser API access is denied by default:
     - Database connection testing and SQLite-to-PostgreSQL migration (`/api/config/db-test`, `/api/config/migrate-to-pg`)
     - Server restart (`/api/system/restart`)
   - `editor`: Can create, edit, move, or delete cards and tree nodes. Can also run searches, compile subtrees, read database status (`/api/config/db-info`), and list agent keys. Cannot issue, reissue, or modify agent keys. Cannot manage users or change any other admin setting.
-  - `viewer`: Read-only. Mutating browser requests (`POST`, `PUT`, `PATCH`, `DELETE`) return `403`, except for five read-only `POST` endpoints: `POST /tree/:nodeId/compile`, `POST /tree/:nodeId/compile/sections`, `POST /tree/compile/contents`, `POST /search/evaluate`, and `POST /search/expand`. Every other mutating request from a viewer gets `403 { "error": "Forbidden" }`, without a `code`.
+  - `viewer`: Can read the tree, use the query endpoints, submit eligible move requests, and cancel their own requests. The query `POST` endpoints are `/tree/:nodeId/compile`, `/tree/:nodeId/compile/sections`, `/tree/compile/contents`, `/search/evaluate`, and `/search/expand`. Tree edits and approval or rejection of move requests require write access.
 - **Immediate enforcement**: Changing a user's role or deactivating a user (`is_active = false`) in **Settings > Users** takes effect on the very next HTTP request.
 - **Agent key scopes (`agents.scope`)**:
-  - `write`: Can invoke all 17 MCP tools and call mutating agent REST endpoints (`POST /api/cards`, `PATCH /api/cards/:cardId`). Keys created before scopes existed have `write`, and so does a key issued through the API without a `scope` field.
-  - `read`: Can see and call only the read-only query MCP tools, and gets `403` from mutating agent REST endpoints. The dashboard issues `read` keys by default. Calling a write tool by name answers with an error that names the cause ("This API key has read scope, so write tools are disabled (create_card)..."), and the `403` body says the key has read scope and that a write-scope key is needed.
+  - `write`: Can invoke all 18 MCP tools and call mutating agent REST endpoints (`POST /api/cards`, `PATCH /api/cards/:cardId`). Keys created before scopes existed have `write`, and so does a key issued through the API without a `scope` field.
+  - `read`: Can call the nine query MCP tools and submit eligible move requests through `request_node_move` or `POST /api/tree/move-requests`. Either key scope can cancel its own request with `POST /api/tree/move-requests/:id/cancel`. Direct tree changes require `write` scope. The dashboard issues `read` keys by default. Calling a write tool by name answers with an error that names the cause ("This API key has read scope, so write tools are disabled (create_card)..."), and the `403` body says the key has read scope and that a write-scope key is needed.
   - Only `admin` users can issue or deactivate agent keys.
 
 ## Running with PostgreSQL

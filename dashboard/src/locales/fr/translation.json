@@ -307,5 +307,38 @@
     "password_save_failed": "Le mot de passe n'a pas pu être enregistré. Réessayez.",
     "password_same": "Le nouveau mot de passe est identique à l'actuel. Saisissez un autre mot de passe.",
     "password_session_lost": "Vous avez été déconnecté. Rechargez la page et reconnectez-vous."
+  },
+  "move_requests": {
+    "title": "Demandes de déplacement",
+    "ask": "Demander un déplacement",
+    "choose": "Choisissez une destination. Après approbation, ses droits d’accès s’appliqueront.",
+    "send": "Envoyer la demande",
+    "loading": "Chargement des demandes",
+    "retry": "Impossible de charger les demandes. Réessayer",
+    "empty": "Aucune demande de déplacement.",
+    "source_unavailable": "Carte indisponible",
+    "original": "Emplacement d’origine",
+    "destination_unavailable": "Destination indisponible",
+    "route": "De {{from}} vers {{to}}",
+    "requester": "Demande de {{name}}",
+    "access_hint": "Les droits d’accès de la destination s’appliqueront.",
+    "approve": "Approuver",
+    "reject": "Refuser",
+    "cancel": "Annuler la demande",
+    "status": {
+      "pending": "En attente",
+      "approved": "Approuvée",
+      "rejected": "Refusée",
+      "cancelled": "Annulée",
+      "closed": "Clôturée"
+    },
+    "reasons": {
+      "destination_deleted": "La destination n’existe plus",
+      "source_deleted": "L’emplacement d’origine de la carte n’existe plus",
+      "branch_changed": "La branche concernée a changé",
+      "destination_inside_branch": "La destination se trouve maintenant dans la branche concernée",
+      "creator_changed": "La règle de création de la branche n’est plus respectée",
+      "unknown": "La demande a été clôturée."
+    }
   }
 }

@@ -46,6 +46,7 @@ function isReadQuery(sql: string): boolean {
 export class SqliteAdapter implements DatabaseAdapter {
   readonly dbType = "sqlite" as const;
   private db: Database.Database;
+  private transactionTail: Promise<void> = Promise.resolve();
 
   constructor(dbPath: string) {
     this.db = new Database(dbPath);
@@ -84,11 +85,17 @@ export class SqliteAdapter implements DatabaseAdapter {
   }
 
   async transaction<T>(fn: (client: Queryable) => Promise<T>): Promise<T> {
+    const transaction = this.transactionTail.then(() => this.runTransaction(fn));
+    this.transactionTail = transaction.then(() => undefined, () => undefined);
+    return transaction;
+  }
+
+  private async runTransaction<T>(fn: (client: Queryable) => Promise<T>): Promise<T> {
     const txClient: Queryable = {
       query: (sql, vals) => this.query(sql, vals),
     };
 
-    this.db.exec("BEGIN");
+    this.db.exec("BEGIN IMMEDIATE");
     try {
       const result = await fn(txClient);
       this.db.exec("COMMIT");

@@ -9,7 +9,7 @@ export type TreeModalState =
   | { type: 'create-child'; cardType: CardType; parentNode: TreeNodeData }
   | { type: 'edit'; node: TreeNodeData }
   | { type: 'delete'; node: TreeNodeData }
-  | { type: 'move'; node: TreeNodeData };
+  | { type: 'move'; node: TreeNodeData; requestMove?: boolean };
 
 export type TreeContextMenuAction =
   | { type: 'create-child'; cardType: CardType; parentNode: TreeNodeData }
