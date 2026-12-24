@@ -10,7 +10,7 @@ import {
 } from 'lucide-react';
 import type { UserRole } from '../../hooks/useAuth';
 
-export type ConfigTab = 'agents' | 'users' | 'auth' | 'openai' | 'database' | 'language' | 'credentials';
+export type ConfigTab = 'permissions' | 'agents' | 'users' | 'auth' | 'openai' | 'database' | 'language' | 'credentials';
 
 interface ConfigTabItem {
   id: ConfigTab;
@@ -23,6 +23,7 @@ interface ConfigTabItem {
 const CONFIG_TABS: ConfigTabItem[] = [
   { id: 'agents', labelKey: 'config.tab_agents', icon: KeyRound, group: 'server' },
   { id: 'users', labelKey: 'config.tab_users', icon: Users, group: 'server', adminOnly: true },
+  { id: 'permissions', labelKey: 'config.tab_permissions', icon: ShieldCheck, group: 'server', adminOnly: true },
   { id: 'auth', labelKey: 'config.tab_auth', icon: ShieldCheck, group: 'server', adminOnly: true },
   { id: 'openai', labelKey: 'config.tab_openai', icon: Plug, group: 'server', adminOnly: true },
   { id: 'database', labelKey: 'config.tab_database', icon: Database, group: 'server', adminOnly: true },

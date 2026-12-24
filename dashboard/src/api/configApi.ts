@@ -19,7 +19,7 @@ export const configApi = {
     return request('/api/config/agents');
   },
 
-  createAgent(body: { agent_id: string; display_name?: string; scope: AgentScope }): Promise<Agent & { secret?: string }> {
+  createAgent(body: { agent_id: string; display_name?: string; scope: AgentScope; access_scope?: 'all' | 'branches' }): Promise<Agent & { secret?: string }> {
     return request('/api/config/agents', { method: 'POST', body: JSON.stringify(body) });
   },
 

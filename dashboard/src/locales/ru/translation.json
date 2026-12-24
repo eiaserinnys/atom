@@ -34,6 +34,7 @@
   "config": {
     "settings": "Настройки",
     "tab_users": "Пользователи",
+    "tab_permissions": "Разрешения",
     "tab_agents": "API-ключи",
     "tab_credentials": "Внешняя авторизация",
     "tab_language": "Язык",

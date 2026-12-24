@@ -1,0 +1,118 @@
+import type { FastifyPluginAsync } from 'fastify';
+import { z } from 'zod';
+import { getDb } from '../../db/client.js';
+import { listPermissionSubjects, setAccessScope, writeManualGrant } from '../../db/queries/permissions.js';
+import { explainNodeAccess } from '../../services/access/branch-access.js';
+import { requireRole } from '../config/policy.js';
+import { closePermissionEventConnections } from './events.js';
+
+const id = z.string().uuid();
+const name = z.string().trim().min(1).max(200);
+const change = z.discriminatedUnion('action', [
+  z.object({ action: z.literal('scope'), subject: z.enum(['user', 'key']), id, scope: z.enum(['all', 'branches']), confirm: z.boolean().optional() }),
+  z.object({ action: z.literal('grant'), subject: z.enum(['user', 'key', 'group', 'everyone']), id: id.optional(), nodeId: id, level: z.enum(['none', 'read', 'write']).nullable() }),
+  z.object({ action: z.literal('createGroup'), name }),
+  z.object({ action: z.literal('renameGroup'), id, name }),
+  z.object({ action: z.literal('deleteGroup'), id }),
+  z.object({ action: z.literal('membership'), id, userId: id, member: z.boolean() }),
+]);
+
+export const permissionsRoutes: FastifyPluginAsync = async (app) => {
+  app.addHook('preHandler', async (req, reply) => {
+    if (req.headers["x-api-key"] || (req.jwtUser?.id === 'bypass' && req.headers.authorization)) {
+      return reply.code(401).send({ error: 'User authentication required' });
+    }
+    requireRole(req, reply, 'admin');
+  });
+
+  app.get('/api/config/permissions', () => listPermissionSubjects(getDb()));
+
+  app.get<{ Params: { nodeId: string } }>('/api/config/permissions/reach/:nodeId', async (req, reply) => {
+    const node = id.safeParse(req.params.nodeId);
+    if (!node.success) return reply.code(400).send({ error: 'Invalid branch' });
+    const db = getDb();
+    const data = await listPermissionSubjects(db);
+    if (!data.branches.some(branch => branch.id === node.data)) {
+      return reply.code(404).send({ error: 'Branch not found' });
+    }
+    const callers = [
+      ...data.people.map(person => ({
+        ...person, subject: 'user' as const, accessScope: person.role === 'admin' ? 'all' as const : person.access_scope,
+        canWrite: person.role !== 'viewer',
+      })),
+      ...data.keys.map(key => ({
+        ...key, subject: 'key' as const, accessScope: key.access_scope, canWrite: key.scope === 'write',
+      })),
+    ];
+    return Promise.all(callers.map(async caller => ({
+      id: caller.id, name: caller.name, subject: caller.subject,
+      ...await explainNodeAccess(db, caller, node.data),
+    })));
+  });
+
+  app.post('/api/config/permissions', async (req, reply) => {
+    const parsed = change.safeParse(req.body);
+    if (!parsed.success) return reply.code(400).send({ error: 'Invalid permissions change' });
+    const input = parsed.data;
+    const db = getDb();
+    switch (input.action) {
+      case 'scope':
+        if (input.scope === 'all' && input.confirm !== true) {
+          return reply.code(400).send({ error: 'Confirm whole-tree access' });
+        }
+        if (!await setAccessScope(db, input.subject, input.id, input.scope)) {
+          return reply.code(404).send({ error: 'Key or non-Admin person not found' });
+        }
+        if (input.subject === 'user') closePermissionEventConnections(input.id);
+        break;
+      case 'grant': {
+        if ((input.subject === 'everyone' ? input.id !== undefined : input.id === undefined) ||
+            (input.subject === 'everyone' && input.level === 'write')) {
+          return reply.code(400).send({ error: 'Invalid grant subject or level' });
+        }
+        const data = await listPermissionSubjects(db);
+        const subjects = input.subject === 'user' ? data.people : input.subject === 'key' ? data.keys : data.groups;
+        if (!data.branches.some(branch => branch.id === input.nodeId) ||
+            (input.subject !== 'everyone' && !subjects.some(subject => subject.id === input.id))) {
+          return reply.code(404).send({ error: 'Branch or subject not found' });
+        }
+        await writeManualGrant(db, input.nodeId, input.subject, input.id, input.level);
+        if (input.subject === 'user') closePermissionEventConnections(input.id);
+        if (input.subject === 'everyone') closePermissionEventConnections();
+        if (input.subject === 'group') {
+          for (const member of data.members) {
+            if (member.group_id === input.id) closePermissionEventConnections(member.user_id);
+          }
+        }
+        break;
+      }
+      case 'createGroup':
+        await db.query('INSERT INTO groups (id, name) VALUES ($1, $2)', [crypto.randomUUID(), input.name]);
+        break;
+      case 'renameGroup':
+        await db.query('UPDATE groups SET name = $1 WHERE id = $2', [input.name, input.id]);
+        break;
+      case 'deleteGroup': {
+        const members = await db.query<{ user_id: string }>('SELECT user_id FROM group_members WHERE group_id = $1', [input.id]);
+        await db.query('DELETE FROM groups WHERE id = $1', [input.id]);
+        for (const member of members.rows) closePermissionEventConnections(member.user_id);
+        break;
+      }
+      case 'membership':
+        if (input.member) {
+          const result = await db.query(
+            `INSERT INTO group_members (group_id, user_id)
+             SELECT g.id, u.id FROM groups g CROSS JOIN users u WHERE g.id = $1 AND u.id = $2
+             ON CONFLICT DO NOTHING RETURNING group_id`,
+            [input.id, input.userId],
+          );
+          if (!result.rows.length) return reply.code(409).send({ error: 'Group or person unavailable, or already a member' });
+        } else {
+          await db.query('DELETE FROM group_members WHERE group_id = $1 AND user_id = $2', [input.id, input.userId]);
+          closePermissionEventConnections(input.userId);
+        }
+        break;
+    }
+    return reply.code(204).send();
+  });
+};

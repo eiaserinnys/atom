@@ -33,19 +33,19 @@ export function branchAccessSql(caller: BranchCaller) {
       SELECT g.node_id, 'everyone', NULL, g.level
       FROM branch_grants g WHERE g.everyone
     ),
-    inherited_grants(node_id, subject_kind, subject_id, level, distance, visited) AS (
+    inherited_grants(node_id, subject_kind, subject_id, level, distance, visited, grant_node_id) AS (
       SELECT node_id, subject_kind, subject_id,
              CASE level WHEN 'write' THEN ${caller.canWrite ? 2 : 1} WHEN 'read' THEN 1 ELSE 0 END,
-             0, '|' || CAST(node_id AS TEXT) || '|'
+             0, '|' || CAST(node_id AS TEXT) || '|', node_id
       FROM applicable_grants
       UNION ALL
       SELECT child.id, g.subject_kind, g.subject_id, g.level, g.distance + 1,
-             g.visited || CAST(child.id AS TEXT) || '|'
+             g.visited || CAST(child.id AS TEXT) || '|', g.grant_node_id
       FROM inherited_grants g JOIN tree_nodes child ON child.parent_node_id = g.node_id
       WHERE g.visited NOT LIKE '%|' || CAST(child.id AS TEXT) || '|%'
     ),
     ranked_grants AS (
-      SELECT node_id, level, ROW_NUMBER() OVER (
+      SELECT node_id, level, subject_kind, subject_id, grant_node_id, ROW_NUMBER() OVER (
         PARTITION BY node_id, subject_kind, subject_id ORDER BY distance
       ) AS proximity
       FROM inherited_grants
@@ -104,4 +104,21 @@ export async function writableCardIds(db: Queryable, caller: BranchCaller, cardI
     [...values, ...cardIds],
   );
   return new Set(rows.map((row) => row.card_id));
+}
+
+export async function explainNodeAccess(db: Queryable, caller: BranchCaller, nodeId: string) {
+  if (caller.accessScope === 'all') {
+    return { level: caller.canWrite ? 'write' : 'read', wholeTree: true, grants: [] };
+  }
+  const { ctes, values } = branchAccessSql(caller);
+  const { rows } = await db.query<{
+    level: number; subject_kind: string; subject_id: string | null; grant_node_id: string;
+  }>(
+    `WITH RECURSIVE ${ctes}
+     SELECT g.level, g.subject_kind, g.subject_id, g.grant_node_id
+     FROM ranked_grants g LEFT JOIN readable_placements p ON p.id = g.node_id
+     WHERE g.node_id = $${values.length + 1} AND g.proximity = 1 AND g.level = COALESCE(p.level, 0)`,
+    [...values, nodeId],
+  );
+  return { level: rows[0]?.level === 2 ? 'write' : rows[0]?.level === 1 ? 'read' : 'none', wholeTree: false, grants: rows };
 }

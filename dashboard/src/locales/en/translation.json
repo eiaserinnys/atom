@@ -161,6 +161,7 @@
   "config": {
     "settings": "Settings",
     "tab_users": "Users",
+    "tab_permissions": "Permissions",
     "tab_agents": "API Keys",
     "tab_credentials": "External Auth",
     "tab_language": "Language",

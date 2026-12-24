@@ -161,6 +161,7 @@
   "config": {
     "settings": "설정",
     "tab_users": "사용자 관리",
+    "tab_permissions": "권한",
     "tab_agents": "API 키 관리",
     "tab_credentials": "외부 참조 인증",
     "tab_language": "언어",

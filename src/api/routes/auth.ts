@@ -514,7 +514,7 @@ export function createAuthRoutes(deps: AuthRoutesDeps = defaultAuthRoutesDeps): 
           name: user.display_name ?? payload['name'],
           role: user.role,
           jevConfigured: isJevConfigured(),
-          ...(user.access_scope === "branches" && { branchRestricted: true }),
+          ...(user.role !== "admin" && user.access_scope === "branches" && { branchRestricted: true }),
         });
       } catch {
         return reply.send({ authenticated: false });

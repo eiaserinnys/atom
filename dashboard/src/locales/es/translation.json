@@ -34,6 +34,7 @@
   "config": {
     "settings": "Configuración",
     "tab_users": "Usuarios",
+    "tab_permissions": "Permisos",
     "tab_agents": "Claves API",
     "tab_credentials": "Auth externa",
     "tab_language": "Idioma",
