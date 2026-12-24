@@ -12,7 +12,7 @@ test.each(["all", "branches"] as const)("SSE enforces branch access after joinin
     await upgrade();
     setDb(db);
     const user = await ensurePasswordAdminUser(db);
-    await db.query("UPDATE users SET access_scope = $1 WHERE id = $2", [initialScope, user.id]);
+    await db.query("UPDATE users SET role = 'editor', access_scope = $1 WHERE id = $2", [initialScope, user.id]);
     async function place(title: string, parent: string | null = null) {
       const cardId = randomUUID();
       const nodeId = randomUUID();
@@ -35,7 +35,7 @@ test.each(["all", "branches"] as const)("SSE enforces branch access after joinin
 
     const app = Fastify();
     app.addHook("preHandler", async req => {
-      req.jwtUser = { id: user.id, email: user.email, name: "Fixture", role: user.role };
+      req.jwtUser = { id: user.id, email: user.email, name: "Fixture", role: "editor" };
       if (initialScope === "branches") {
         req.branchCaller = { subject: "user", id: user.id, accessScope: "branches", canWrite: true };
       }

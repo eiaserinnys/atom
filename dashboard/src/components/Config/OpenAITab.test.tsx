@@ -312,7 +312,7 @@ describe('settings frame and footer', () => {
     expect(dialog.parentElement?.className).toContain('dark:bg-black/70');
     const nav = host.querySelector('nav[aria-label="config.settings"]')!;
     expect([...nav.querySelectorAll('button')].map(button => button.textContent)).toEqual([
-      'config.tab_agents', 'config.tab_users', 'config.tab_auth', 'config.tab_openai',
+      'config.tab_agents', 'config.tab_users', 'config.tab_permissions', 'config.tab_auth', 'config.tab_openai',
       'config.tab_database', 'config.tab_language', 'config.tab_credentials',
     ]);
     const selected = nav.querySelector('[aria-current="page"]') as HTMLButtonElement;

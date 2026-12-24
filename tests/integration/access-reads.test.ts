@@ -122,6 +122,7 @@ describe.each(["postgres", "sqlite"] as const)("branch reads on %s", backend => 
           const login = await app.inject({ method: "POST", url: "/api/auth/password-login", payload: { password } });
           expect(login.statusCode).toBe(200);
           const authCookie = login.cookies.find(({ name }) => name === "atom_auth")!;
+          await db.query("UPDATE users SET role = 'editor' WHERE id = $1", [owner.id]);
           const dashboard = { cookie: `atom_auth=${authCookie.value}` };
           const agent = { "x-api-key": secret };
           const read = async (url: string, headers: Record<string, string> = dashboard, payload?: object) => {
