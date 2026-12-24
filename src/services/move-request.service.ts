@@ -1,3 +1,4 @@
+import { recordChange } from "./history/writer.js";
 import { randomUUID } from "node:crypto";
 import { selectCardById } from "../db/queries/cards.js";
 import { getDb } from "../db/client.js";
@@ -130,6 +131,7 @@ export async function decideMoveRequest(
     }
     const resolved = await resolveMoveRequest(db, id, reason ? "closed" : decision, caller.subject === "user" ? caller.id : null, reason);
     if (!resolved) throw new ConflictError("The move request is already resolved");
+    if (moved) await recordChange(db, "approve_move_request", caller, moved.id);
     const { branch_snapshot, ...result } = resolved;
     return { result, moved, previousParent };
   });

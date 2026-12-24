@@ -100,10 +100,17 @@ describe.each(["postgres", "sqlite"] as const)("move requests on %s", backend =>
         .toMatchObject({ status: "closed", reason: "The card home no longer exists" });
 
       pending = await requestNodeMove(node, destination, creator);
-      const results = await Promise.allSettled([
-        decideMoveRequest(pending.id, "approved", approver),
-        decideMoveRequest(pending.id, "approved", approver),
-      ]);
+      const historySetting = process.env.HISTORY_DAYS;
+      process.env.HISTORY_DAYS = "7";
+      const approvals = [approver, approver].map(person => decideMoveRequest(pending.id, "approved", person));
+      const results = await Promise.allSettled(approvals).finally(() => {
+        if (historySetting === undefined) delete process.env.HISTORY_DAYS;
+        else process.env.HISTORY_DAYS = historySetting;
+      });
+      const { rows: history } = await db.query(
+        "SELECT kind, node_id, user_id, result FROM history_entries WHERE action = 'approve_move_request'",
+      );
+      expect(history).toEqual([{ kind: "change", node_id: node, user_id: approver.id, result: "ok" }]);
       expect(results).toEqual(expect.arrayContaining([
         expect.objectContaining({ status: "fulfilled", value: expect.objectContaining({ status: "approved" }) }),
         expect.objectContaining({ status: "rejected", reason: expect.objectContaining({ statusCode: 409 }) }),
