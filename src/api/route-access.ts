@@ -20,7 +20,7 @@ const routeRules = {
     "POST /api/config/agents", "POST /api/config/agents/:id/reissue", "PATCH /api/config/agents/:id",
     "GET /api/config/env", "PUT /api/config/env", "POST /api/config/db-test",
     "POST /api/config/migrate-to-pg",
-    "GET /api/config/permissions", "POST /api/config/permissions", "GET /api/config/permissions/reach/:nodeId",
+    "GET /api/config/permissions", "GET /api/config/permissions/branches", "POST /api/config/permissions", "GET /api/config/permissions/reach/:nodeId",
     "GET /api/config/openai", "PUT /api/config/openai/key", "DELETE /api/config/openai/key",
     "GET /api/system/status", "POST /api/system/restart",
   ],

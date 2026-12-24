@@ -1,7 +1,7 @@
 import type { FastifyPluginAsync } from 'fastify';
 import { z } from 'zod';
 import { getDb } from '../../db/client.js';
-import { listPermissionSubjects, setAccessScope, writeManualGrant } from '../../db/queries/permissions.js';
+import { listManualGrantAncestors, listPermissionBranches, listPermissionSubjects, permissionBranchExists, setAccessScope, writeManualGrant } from '../../db/queries/permissions.js';
 import { explainNodeAccess } from '../../services/access/branch-access.js';
 import { requireRole } from '../config/policy.js';
 import { closePermissionEventConnections } from './events.js';
@@ -25,14 +25,24 @@ export const permissionsRoutes: FastifyPluginAsync = async (app) => {
     requireRole(req, reply, 'admin');
   });
 
-  app.get('/api/config/permissions', () => listPermissionSubjects(getDb()));
+  app.get('/api/config/permissions', async () => {
+    const db = getDb();
+    const [subjects, branches] = await Promise.all([listPermissionSubjects(db), listManualGrantAncestors(db)]);
+    return { ...subjects, branches };
+  });
+
+  app.get<{ Querystring: { parent?: string } }>('/api/config/permissions/branches', async (req, reply) => {
+    const parent = id.optional().safeParse(req.query.parent);
+    if (!parent.success) return reply.code(400).send({ error: 'Invalid branch' });
+    return listPermissionBranches(getDb(), parent.data ?? null);
+  });
 
   app.get<{ Params: { nodeId: string } }>('/api/config/permissions/reach/:nodeId', async (req, reply) => {
     const node = id.safeParse(req.params.nodeId);
     if (!node.success) return reply.code(400).send({ error: 'Invalid branch' });
     const db = getDb();
     const data = await listPermissionSubjects(db);
-    if (!data.branches.some(branch => branch.id === node.data)) {
+    if (!await permissionBranchExists(db, node.data)) {
       return reply.code(404).send({ error: 'Branch not found' });
     }
     const callers = [
@@ -46,6 +56,7 @@ export const permissionsRoutes: FastifyPluginAsync = async (app) => {
     ];
     return Promise.all(callers.map(async caller => ({
       id: caller.id, name: caller.name, subject: caller.subject,
+      identifier: 'email' in caller ? caller.email : caller.agent_id,
       ...await explainNodeAccess(db, caller, node.data),
     })));
   });
@@ -72,7 +83,7 @@ export const permissionsRoutes: FastifyPluginAsync = async (app) => {
         }
         const data = await listPermissionSubjects(db);
         const subjects = input.subject === 'user' ? data.people : input.subject === 'key' ? data.keys : data.groups;
-        if (!data.branches.some(branch => branch.id === input.nodeId) ||
+        if (!await permissionBranchExists(db, input.nodeId) ||
             (input.subject !== 'everyone' && !subjects.some(subject => subject.id === input.id))) {
           return reply.code(404).send({ error: 'Branch or subject not found' });
         }

@@ -70,6 +70,13 @@ describe.each(['postgres', 'sqlite'] as const)('permissions API on %s', backend 
           const grant = (subject: string, nodeId: string, level: string | null, id?: string) =>
             change({ action: 'grant', subject, id, nodeId, level });
           await grant('key', root, 'write', key.id);
+          const before = (await get()).json();
+          const forbidden = await app.inject({
+            method: 'POST', url, headers: editorHeaders,
+            payload: { action: 'grant', subject: 'key', id: key.id, nodeId: root, level: 'none' },
+          });
+          expect(forbidden.statusCode).toBe(403);
+          expect((await get()).json()).toEqual(before);
           await grant('key', hidden, 'none', key.id);
           const call = async (name: string, args: object) => {
             const response = await app.inject({

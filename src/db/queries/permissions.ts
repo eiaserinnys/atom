@@ -2,17 +2,16 @@ import type { Queryable } from '../queryable.js';
 import type { AccessLevel, BranchCaller } from '../../services/access/branch-access.js';
 
 export async function listPermissionSubjects(db: Queryable) {
-  const [people, keys, groups, members, grants, branches] = await Promise.all([
-    db.query<{ id: string; name: string; role: string; access_scope: BranchCaller['accessScope'] }>(
-      "SELECT id, COALESCE(display_name, email) AS name, role, access_scope FROM users WHERE is_active = TRUE ORDER BY name"),
-    db.query<{ id: string; name: string; scope: string; access_scope: BranchCaller['accessScope'] }>(
-      "SELECT id, COALESCE(display_name, agent_id) AS name, scope, access_scope FROM agents WHERE is_active = TRUE ORDER BY name"),
+  const [people, keys, groups, members, grants] = await Promise.all([
+    db.query<{ id: string; name: string; email: string; role: string; access_scope: BranchCaller['accessScope'] }>(
+      "SELECT id, COALESCE(display_name, email) AS name, email, role, access_scope FROM users WHERE is_active = TRUE ORDER BY name"),
+    db.query<{ id: string; name: string; agent_id: string; scope: string; access_scope: BranchCaller['accessScope'] }>(
+      "SELECT id, COALESCE(display_name, agent_id) AS name, agent_id, scope, access_scope FROM agents WHERE is_active = TRUE ORDER BY name"),
     db.query<{ id: string; name: string }>("SELECT id, name FROM groups ORDER BY name"),
     db.query<{ group_id: string; user_id: string }>("SELECT group_id, user_id FROM group_members"),
     db.query("SELECT * FROM branch_grants WHERE source = 'manual'"),
-    db.query("SELECT n.id, n.parent_node_id, c.title FROM tree_nodes n JOIN cards c ON c.id = n.card_id WHERE n.is_symlink = FALSE ORDER BY c.title"),
   ]);
-  return { people: people.rows, keys: keys.rows, groups: groups.rows, members: members.rows, grants: grants.rows, branches: branches.rows };
+  return { people: people.rows, keys: keys.rows, groups: groups.rows, members: members.rows, grants: grants.rows };
 }
 
 export async function setAccessScope(db: Queryable, subject: BranchCaller['subject'], id: string, scope: BranchCaller['accessScope']) {
@@ -46,4 +45,38 @@ export async function writeManualGrant(
      ON CONFLICT (${indexColumns}) WHERE ${predicate} DO UPDATE SET level = EXCLUDED.level`,
     [crypto.randomUUID(), nodeId, subjectValue, level],
   );
+}
+
+type Branch = { id: string; parent_node_id: string | null; title: string };
+
+export async function listPermissionBranches(db: Queryable, parent: string | null) {
+  const result = await db.query<Branch & { has_children: boolean }>(
+    `SELECT n.id, n.parent_node_id, c.title, EXISTS (
+       SELECT 1 FROM tree_nodes child WHERE child.parent_node_id = n.id AND child.is_symlink = FALSE
+     ) AS has_children
+     FROM tree_nodes n JOIN cards c ON c.id = n.card_id
+     WHERE n.is_symlink = FALSE AND ${parent === null ? 'n.parent_node_id IS NULL' : 'n.parent_node_id = $1'}
+     ORDER BY c.title, n.id`,
+    parent === null ? [] : [parent],
+  );
+  return result.rows;
+}
+
+export async function permissionBranchExists(db: Queryable, nodeId: string) {
+  const result = await db.query('SELECT id FROM tree_nodes WHERE id = $1 AND is_symlink = FALSE', [nodeId]);
+  return result.rows.length > 0;
+}
+
+export async function listManualGrantAncestors(db: Queryable) {
+  const result = await db.query<Branch>(`WITH RECURSIVE ancestors AS (
+    SELECT n.id, n.parent_node_id, n.card_id
+    FROM tree_nodes n
+    WHERE n.is_symlink = FALSE AND n.id IN (SELECT node_id FROM branch_grants WHERE source = 'manual')
+    UNION
+    SELECT n.id, n.parent_node_id, n.card_id
+    FROM ancestors a JOIN tree_nodes n ON n.id = a.parent_node_id
+    WHERE n.is_symlink = FALSE
+  )
+  SELECT a.id, a.parent_node_id, c.title FROM ancestors a JOIN cards c ON c.id = a.card_id`);
+  return result.rows;
 }

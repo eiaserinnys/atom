@@ -9,12 +9,7 @@ export type BranchCaller = {
 
 export type AccessLevel = "none" | "read" | "write";
 
-/**
- * Descend from applicable grants, then pick the nearest grant independently
- * for each subject at each node. The resulting relations can be joined by
- * read queries before projecting cards, paths, or counts.
- */
-export function branchAccessSql(caller: BranchCaller) {
+function applicableGrantsSql(caller: BranchCaller) {
   const subjectGrants = caller.subject === "user"
     ? `SELECT g.node_id, 'user' AS subject_kind, g.user_id AS subject_id, g.level
        FROM branch_grants g WHERE g.user_id = $1
@@ -27,12 +22,23 @@ export function branchAccessSql(caller: BranchCaller) {
 
   return {
     values: caller.subject === "user" ? [caller.id, caller.id] : [caller.id],
-    ctes: `applicable_grants AS (
+    sql: `applicable_grants AS (
       ${subjectGrants}
       UNION ALL
       SELECT g.node_id, 'everyone', NULL, g.level
       FROM branch_grants g WHERE g.everyone
-    ),
+    )`,
+  };
+}
+
+/**
+ * Descend from applicable grants to compute access for tree-wide read queries.
+ */
+export function branchAccessSql(caller: BranchCaller) {
+  const { sql, values } = applicableGrantsSql(caller);
+  return {
+    values,
+    ctes: `${sql},
     inherited_grants(node_id, subject_kind, subject_id, level, distance, visited, grant_node_id) AS (
       SELECT node_id, subject_kind, subject_id,
              CASE level WHEN 'write' THEN ${caller.canWrite ? 2 : 1} WHEN 'read' THEN 1 ELSE 0 END,
@@ -110,14 +116,30 @@ export async function explainNodeAccess(db: Queryable, caller: BranchCaller, nod
   if (caller.accessScope === 'all') {
     return { level: caller.canWrite ? 'write' : 'read', wholeTree: true, grants: [] };
   }
-  const { ctes, values } = branchAccessSql(caller);
+  const { sql, values } = applicableGrantsSql(caller);
   const { rows } = await db.query<{
     level: number; subject_kind: string; subject_id: string | null; grant_node_id: string;
   }>(
-    `WITH RECURSIVE ${ctes}
-     SELECT g.level, g.subject_kind, g.subject_id, g.grant_node_id
-     FROM ranked_grants g LEFT JOIN readable_placements p ON p.id = g.node_id
-     WHERE g.node_id = $${values.length + 1} AND g.proximity = 1 AND g.level = COALESCE(p.level, 0)`,
+    `WITH RECURSIVE ${sql},
+     ancestors(id, parent_node_id, distance, visited) AS (
+       SELECT id, parent_node_id, 0, '|' || CAST(id AS TEXT) || '|'
+       FROM tree_nodes WHERE id = $${values.length + 1}
+       UNION ALL
+       SELECT n.id, n.parent_node_id, a.distance + 1, a.visited || CAST(n.id AS TEXT) || '|'
+       FROM ancestors a JOIN tree_nodes n ON n.id = a.parent_node_id
+       WHERE a.visited NOT LIKE '%|' || CAST(n.id AS TEXT) || '|%'
+     ),
+     ranked AS (
+       SELECT CASE g.level WHEN 'write' THEN ${caller.canWrite ? 2 : 1} WHEN 'read' THEN 1 ELSE 0 END AS level,
+              g.subject_kind, g.subject_id, g.node_id AS grant_node_id,
+              ROW_NUMBER() OVER (PARTITION BY g.subject_kind, g.subject_id ORDER BY a.distance) AS proximity
+       FROM ancestors a JOIN applicable_grants g ON g.node_id = a.id
+     ),
+     nearest AS (
+       SELECT level, subject_kind, subject_id, grant_node_id FROM ranked WHERE proximity = 1
+     )
+     SELECT level, subject_kind, subject_id, grant_node_id FROM nearest
+     WHERE level = (SELECT MAX(level) FROM nearest)`,
     [...values, nodeId],
   );
   return { level: rows[0]?.level === 2 ? 'write' : rows[0]?.level === 1 ? 'read' : 'none', wholeTree: false, grants: rows };
