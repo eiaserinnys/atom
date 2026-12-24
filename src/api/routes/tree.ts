@@ -1,6 +1,8 @@
+import { withNodeAccess } from "./node-access-payload.js";
+import { writableCardIds } from "../../services/access/branch-access.js";
 import { getDb } from "../../db/client.js";
 import { readDatabase } from "../../services/access/read-database.js";
-import type { FastifyInstance } from "fastify";
+import type { FastifyInstance, FastifyRequest } from "fastify";
 import {
   getNode,
   listChildren,
@@ -14,6 +16,7 @@ import {
   moveNode,
   updateNodeProperties,
   getTreeOutline,
+  type CompileSectionsResult,
 } from "../../services/tree.service.js";
 import { parseCompileLimit } from "./compile-limit.js";
 import { createTreeOutlineHandler } from "./tree-outline.js";
@@ -26,6 +29,13 @@ function parseDepthQuery(depthStr: string | undefined): number {
   return isNaN(parsed) ? 3 : parsed;
 }
 
+async function withSectionAccess(result: CompileSectionsResult, req: FastifyRequest): Promise<CompileSectionsResult> {
+  if (!req.branchCaller && req.jwtUser?.role !== "viewer") return result;
+  const ids = [...new Set(result.sections.map((section) => section.card_id))];
+  const editable = req.branchCaller ? await writableCardIds(getDb(), req.branchCaller, ids) : new Set<string>();
+  return { ...result, sections: result.sections.map((section) => ({ ...section, access_level: editable.has(section.card_id) ? "write" : "read" })) };
+}
+
 export async function treeRoutes(app: FastifyInstance): Promise<void> {
   registerServiceErrors(app);
 
@@ -34,7 +44,8 @@ export async function treeRoutes(app: FastifyInstance): Promise<void> {
   // the flat root list (not a compiled tree). Depth-based tree compilation is
   // performed per-node via GET /tree/:nodeId/compile.
   app.get("/tree", async (req, reply) => {
-    return listChildren(null, readDatabase(getDb(), req.branchCaller));
+    const roots = await listChildren(null, readDatabase(getDb(), req.branchCaller));
+    return roots.map((node) => withNodeAccess(node, req));
   });
 
   // GET /tree/outline — body-free structural outline (same handler as
@@ -58,7 +69,7 @@ export async function treeRoutes(app: FastifyInstance): Promise<void> {
     async (req, reply) => {
       const node = await getNode(req.params.nodeId, readDatabase(getDb(), req.branchCaller));
       if (!node) throw await nodeNotFound(req.params.nodeId, "Node", readDatabase(getDb(), req.branchCaller));
-      return node;
+      return withNodeAccess(node, req);
     }
   );
 
@@ -67,7 +78,7 @@ export async function treeRoutes(app: FastifyInstance): Promise<void> {
     "/tree/:nodeId/children",
     async (req, reply) => {
       const children = await listChildren(req.params.nodeId, readDatabase(getDb(), req.branchCaller));
-      return children;
+      return children.map((node) => withNodeAccess(node, req));
     }
   );
 
@@ -137,13 +148,14 @@ export async function treeRoutes(app: FastifyInstance): Promise<void> {
       if (headChars === null) {
         return reply.code(400).send({ error: "head_chars must be an integer between 0 and 200000" });
       }
-      return compileSubtreeSections(
+      const result = await compileSubtreeSections(
         req.params.nodeId,
         depth,
         headChars,
         { numbering: true, includeIds: true },
         undefined, undefined, false, readDatabase(getDb(), req.branchCaller)
       );
+      return withSectionAccess(result, req);
     }
   );
 
@@ -161,7 +173,7 @@ export async function treeRoutes(app: FastifyInstance): Promise<void> {
         : typeof body["depth"] === "number" ? body["depth"] : 3;
       const resolveRefs = (body["resolveRefs"] as "cached" | "fresh" | undefined) ?? undefined;
       const credentials = (body["credentials"] as Record<string, Record<string, string>> | undefined) ?? undefined;
-      return compileSubtreeSections(
+      const result = await compileSubtreeSections(
         req.params.nodeId,
         depth,
         headChars,
@@ -171,6 +183,7 @@ export async function treeRoutes(app: FastifyInstance): Promise<void> {
         !req.branchCaller && (req.jwtUser?.role === "admin" || req.jwtUser?.role === "editor"),
         readDatabase(getDb(), req.branchCaller)
       );
+      return withSectionAccess(result, req);
     }
   );
 
@@ -195,7 +208,8 @@ export async function treeRoutes(app: FastifyInstance): Promise<void> {
     const node = await createSymlink(
       body["card_id"] as string,
       (body["parent_node_id"] as string | null) ?? null,
-      body["position"] as number | undefined
+      body["position"] as number | undefined,
+      req.mutationCaller,
     );
     return reply.code(201).send(node);
   });
@@ -218,7 +232,7 @@ export async function treeRoutes(app: FastifyInstance): Promise<void> {
         before: body["before"] as string | undefined,
         after: body["after"] as string | undefined,
         to: body["to"] as "start" | "end" | undefined,
-      });
+      }, req.mutationCaller);
       if (!moved) throw await nodeNotFound(req.params.nodeId);
       if (warnings.length > 0) return { ...moved, _warnings: warnings };
       return moved;
@@ -239,7 +253,7 @@ export async function treeRoutes(app: FastifyInstance): Promise<void> {
           return reply.code(400).send({ error: "journal_limit must be a non-negative integer or null" });
         }
       }
-      const node = await updateNodeProperties(req.params.nodeId, props);
+      const node = await updateNodeProperties(req.params.nodeId, props, req.mutationCaller);
       if (!node) throw await nodeNotFound(req.params.nodeId);
       return node;
     }
@@ -249,7 +263,7 @@ export async function treeRoutes(app: FastifyInstance): Promise<void> {
   app.get<{ Params: { nodeId: string } }>(
     "/tree/:nodeId/delete-preview",
     async (req) => {
-      const preview = await previewNodeDeletion(req.params.nodeId, readDatabase(getDb(), req.branchCaller));
+      const preview = await previewNodeDeletion(req.params.nodeId, getDb(), req.branchCaller);
       if (!preview) throw await nodeNotFound(req.params.nodeId, "Node", readDatabase(getDb(), req.branchCaller));
       return {
         target: preview.target,
@@ -257,6 +271,7 @@ export async function treeRoutes(app: FastifyInstance): Promise<void> {
         deleted_card_count: preview.deletedCardIds.length,
         deleted_card_ids: preview.deletedCardIds,
         deleted_link_count: preview.deletedLinkCount,
+        ...(preview.writeBlocked && { write_blocked: true }),
       };
     }
   );
@@ -265,7 +280,7 @@ export async function treeRoutes(app: FastifyInstance): Promise<void> {
   app.delete<{ Params: { nodeId: string } }>(
     "/tree/:nodeId",
     async (req, reply) => {
-      if (!(await deleteNode(req.params.nodeId))) throw await nodeNotFound(req.params.nodeId);
+      if (!(await deleteNode(req.params.nodeId, req.mutationCaller))) throw await nodeNotFound(req.params.nodeId);
       return reply.code(204).send();
     }
   );

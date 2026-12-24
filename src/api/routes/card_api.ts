@@ -1,3 +1,4 @@
+import { withNodeAccess } from "./node-access-payload.js";
 import { getDb } from "../../db/client.js";
 import { readDatabase } from "../../services/access/read-database.js";
 import type { FastifyInstance, FastifyRequest, FastifyReply } from "fastify";
@@ -52,7 +53,7 @@ export async function cardApiRoutes(app: FastifyInstance): Promise<void> {
     "/api/cards",
     { preHandler: [agentKeyPreHandler, requireAgentWriteScope, validateRequestIds] },
     async (req, reply) => {
-      const { card, node_id } = await createCard(req.agentId ?? null, parseCreateCardBody(req.body));
+      const { card, node_id } = await createCard(req.agentId ?? null, parseCreateCardBody(req.body), req.mutationCaller);
       return reply.code(201).send({ ...card, node_id });
     }
   );
@@ -63,7 +64,7 @@ export async function cardApiRoutes(app: FastifyInstance): Promise<void> {
     { preHandler: [agentKeyPreHandler, requireAgentWriteScope, validateRequestIds] },
     async (req, reply) => {
       const { input, expectedVersion } = parseUpdateCardBody(req.body);
-      const result = await updateCard(req.agentId ?? null, req.params.cardId, input, expectedVersion);
+      const result = await updateCard(req.agentId ?? null, req.params.cardId, input, expectedVersion, req.mutationCaller);
       if (!result) throw await cardNotFound(req.params.cardId);
       if ("conflict" in result && result.conflict) {
         return reply.code(409).send({
@@ -82,7 +83,8 @@ export async function cardApiRoutes(app: FastifyInstance): Promise<void> {
     "/api/tree",
     { preHandler: [agentKeyPreHandler, validateRequestIds] },
     async (req, _reply) => {
-      return listChildren(null, readDatabase(getDb(), req.branchCaller));
+      const roots = await listChildren(null, readDatabase(getDb(), req.branchCaller));
+      return roots.map((node) => withNodeAccess(node, req));
     }
   );
 
@@ -99,7 +101,7 @@ export async function cardApiRoutes(app: FastifyInstance): Promise<void> {
     { preHandler: [agentKeyPreHandler, validateRequestIds] },
     async (req, reply) => {
       const children = await listChildren(req.params.nodeId, readDatabase(getDb(), req.branchCaller));
-      return children;
+      return children.map((node) => withNodeAccess(node, req));
     }
   );
 

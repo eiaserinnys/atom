@@ -8,6 +8,7 @@ import { useDialogKeyboard } from '../../hooks/useDialogKeyboard';
 export type DeletePreviewState =
   | { status: 'loading' }
   | { status: 'error' }
+  | { status: 'forbidden' }
   | { status: 'ready'; deletedCardCount: number; deletedLinkCount: number };
 
 interface DeleteConfirmModalProps {
@@ -21,6 +22,9 @@ interface DeleteConfirmModalProps {
 }
 
 function renderPermanentNotice(preview: DeletePreviewState | undefined, isSymlink: boolean, t: TFunction) {
+  if (preview?.status === 'forbidden') {
+    return <p role="alert" className="text-[13px] text-node-error">{t('delete_modal.write_required')}</p>;
+  }
   if (preview?.status === 'loading') {
     return (
       <div className="flex items-center gap-2 text-[13px] text-muted-foreground">
@@ -101,7 +105,7 @@ export function DeleteConfirmModal({
           </button>
           <button
             onClick={onConfirm}
-            disabled={isLoading || isChecking}
+            disabled={isLoading || isChecking || preview?.status === 'forbidden'}
             className="px-3 py-1.5 text-sm bg-node-error hover:opacity-90 text-primary-foreground rounded-none transition-colors disabled:opacity-40 disabled:cursor-not-allowed inline-flex items-center gap-1.5"
           >
             {isLoading && <Spinner size="sm" />}{t('delete_modal.confirm_btn')}

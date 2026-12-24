@@ -33,7 +33,7 @@ export function buildContextMenuActionDescriptors(
 ): TreeContextMenuActionDescriptor[] {
   const items: TreeContextMenuActionDescriptor[] = [];
 
-  if (node.card.card_type === 'structure') {
+  if (node.access_level !== 'read' && node.card.card_type === 'structure') {
     items.push({
       labelKey: 'tree.context_create_child_structure',
       action: { type: 'create-child', cardType: 'structure', parentNode: node },
@@ -44,9 +44,11 @@ export function buildContextMenuActionDescriptors(
     });
   }
 
-  items.push({ labelKey: 'tree.context_move', action: { type: 'move', node } });
-  items.push({ labelKey: 'tree.context_rename', action: { type: 'edit', node } });
-  items.push({
+  if (node.placement_writable !== false && node.move_allowed !== false) {
+    items.push({ labelKey: 'tree.context_move', action: { type: 'move', node } });
+  }
+  if (node.access_level !== 'read') items.push({ labelKey: 'tree.context_rename', action: { type: 'edit', node } });
+  if (node.placement_writable !== false) items.push({
     labelKey: 'tree.context_delete',
     action: { type: 'delete', node },
     danger: true,

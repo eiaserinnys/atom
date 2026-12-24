@@ -1,3 +1,4 @@
+import { projectNodeAccess } from "./node-access-payload.js";
 import type { FastifyInstance } from "fastify";
 import { eventBus } from "../../events/eventBus.js";
 import type { AtomEvent } from "../../events/eventBus.js";
@@ -50,6 +51,17 @@ async function scopedPatch(event: Exclude<AtomEvent, { type: "batch:completed" }
       return { ...event, node, parentNodeId: node.parent_node_id };
     }
   }
+}
+
+function viewerPatch(patch: Exclude<AtomEvent, { type: "batch:completed" }>) {
+  if (patch.type === "node:moved") {
+    return {
+      ...patch,
+      node: projectNodeAccess(patch.node, false),
+      affectedNodes: patch.affectedNodes.map((node) => projectNodeAccess(node, false)),
+    };
+  }
+  return "node" in patch ? { ...patch, node: projectNodeAccess(patch.node, false) } : patch;
 }
 
 export async function eventsRoutes(app: FastifyInstance): Promise<void> {
@@ -136,6 +148,12 @@ export async function eventsRoutes(app: FastifyInstance): Promise<void> {
             return;
           }
           visible = undefined;
+          if (user.role === "viewer") {
+            write(event.type === "batch:completed"
+              ? { ...event, patches: event.patches.map(viewerPatch) }
+              : viewerPatch(event));
+            return;
+          }
         }
         write(event);
       };

@@ -11,11 +11,12 @@ export type ServiceErrorCode =
   | "PARENT_NOT_FOUND"
   | "INVALID_ID"
   | "INVALID_INPUT"
-  | "VERSION_CONFLICT";
+  | "VERSION_CONFLICT"
+  | "WRITE_ACCESS_REQUIRED";
 
 /** A failure the caller caused and can fix; REST maps statusCode and code, MCP shows message. */
 export class ServiceError extends Error {
-  constructor(readonly statusCode: 400 | 404 | 409, readonly code: ServiceErrorCode, message: string) {
+  constructor(readonly statusCode: 400 | 403 | 404 | 409, readonly code: ServiceErrorCode, message: string) {
     super(message);
     this.name = new.target.name;
   }

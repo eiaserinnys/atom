@@ -180,6 +180,7 @@
     "empty": "Sem cartões de estrutura"
   },
   "delete_modal": {
+    "write_required": "É necessário acesso de escrita em todo o ramo.",
     "title_node": "Excluir este nó",
     "title_link": "Excluir este link",
     "body_node": "\"{{name}}\" e tudo o que está abaixo dele serão excluídos.",

@@ -1,3 +1,5 @@
+import type { BranchCaller } from "./access/branch-access.js";
+import { requireBranchWrite } from "./access/write-access.js";
 import type { Queryable } from "../db/queryable.js";
 import { InvalidInputError } from "./service-errors.js";
 import {
@@ -50,7 +52,8 @@ export async function resolvePositionKey(
   db: Queryable,
   parentNodeId: string | null,
   selfNodeId: string | null,
-  opts: PositionSpecifierOptions
+  opts: PositionSpecifierOptions,
+  caller?: BranchCaller,
 ): Promise<ResolvedPositionKey> {
   validateSinglePositionSpecifier(opts);
 
@@ -59,10 +62,10 @@ export async function resolvePositionKey(
   }
 
   if (hasRelativePositionSpecifier(opts)) {
-    return resolveRelativePositionKey(db, parentNodeId, selfNodeId, opts);
+    return resolveRelativePositionKey(db, parentNodeId, selfNodeId, opts, caller);
   }
 
-  return resolveAppendPositionKey(db, parentNodeId, selfNodeId);
+  return resolveAppendPositionKey(db, parentNodeId, selfNodeId, caller);
 }
 
 function validateSinglePositionSpecifier(opts: PositionSpecifierOptions): void {
@@ -94,7 +97,8 @@ async function resolveRelativePositionKey(
   db: Queryable,
   parentNodeId: string | null,
   selfNodeId: string | null,
-  opts: PositionSpecifierOptions
+  opts: PositionSpecifierOptions,
+  caller?: BranchCaller,
 ): Promise<ResolvedPositionKey> {
   const allSiblings = await selectPositionSiblings(db, parentNodeId);
   validateRelativeTargets(allSiblings, parentNodeId, opts);
@@ -113,7 +117,7 @@ async function resolveRelativePositionKey(
     return { key: posToKey(100), warnings: [] };
   }
 
-  const key = await keyForInsertion(db, parentNodeId, siblings, insertionIndex.index);
+  const key = await keyForInsertion(db, parentNodeId, siblings, insertionIndex.index, caller);
   return { key, warnings: [] };
 }
 
@@ -174,7 +178,8 @@ async function keyForInsertion(
   db: Queryable,
   parentNodeId: string | null,
   siblings: PositionSibling[],
-  insertionIndex: number
+  insertionIndex: number,
+  caller?: BranchCaller,
 ): Promise<string> {
   const prevKey =
     insertionIndex > 0
@@ -194,13 +199,14 @@ async function keyForInsertion(
     // Adjacent keys or zero-boundary: rekey all siblings to make room.
   }
 
-  return rekeyAndInsert(db, parentNodeId, siblings, insertionIndex);
+  return rekeyAndInsert(db, parentNodeId, siblings, insertionIndex, caller);
 }
 
 async function resolveAppendPositionKey(
   db: Queryable,
   parentNodeId: string | null,
-  selfNodeId: string | null
+  selfNodeId: string | null,
+  caller?: BranchCaller,
 ): Promise<ResolvedPositionKey> {
   const siblings = await selectPositionSiblings(db, parentNodeId, selfNodeId);
   if (siblings.length === 0) {
@@ -218,7 +224,7 @@ async function resolveAppendPositionKey(
   }
 
   return {
-    key: await rekeyAndInsert(db, parentNodeId, siblings, siblings.length),
+    key: await rekeyAndInsert(db, parentNodeId, siblings, siblings.length, caller),
     warnings: [],
   };
 }
@@ -227,8 +233,10 @@ async function rekeyAndInsert(
   db: Queryable,
   parentNodeId: string | null,
   currentSiblings: PositionSibling[],
-  insertionIndex: number
+  insertionIndex: number,
+  caller?: BranchCaller,
 ): Promise<string> {
+  await requireBranchWrite(db, caller, currentSiblings.map(({ id }) => id));
   const totalCount = currentSiblings.length + 1;
   const keys = rekeyEvenly(totalCount);
 

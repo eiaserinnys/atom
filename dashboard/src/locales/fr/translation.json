@@ -180,6 +180,7 @@
     "empty": "Aucune carte structure disponible"
   },
   "delete_modal": {
+    "write_required": "Un accès en écriture est nécessaire sur toute la branche.",
     "title_node": "Supprimer ce nœud",
     "title_link": "Supprimer ce lien",
     "body_node": "\"{{name}}\" et tout ce qui se trouve en dessous seront supprimés.",

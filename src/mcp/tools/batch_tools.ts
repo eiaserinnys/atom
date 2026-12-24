@@ -1,3 +1,4 @@
+import type { BranchCaller } from "../../services/access/branch-access.js";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import { executeBatchOp } from "../../services/batch.service.js";
@@ -72,7 +73,7 @@ const batchDeleteItemSchema = z.object({
   card_id: uuidSchema.describe("card_id (card content, shown as card: in compile_subtree output) to delete permanently. Not a node_id."),
 });
 
-export function registerBatchTools(server: McpServer, agentId: string): void {
+export function registerBatchTools(server: McpServer, agentId: string, caller?: BranchCaller): void {
   server.tool(
     "batch_op",
     [
@@ -125,7 +126,7 @@ export function registerBatchTools(server: McpServer, agentId: string): void {
         moves: args.moves,
         child_orders: args.child_orders,
         deletes: args.deletes,
-      });
+      }, caller);
       return {
         content: [{ type: "text", text: JSON.stringify(result) }],
       };

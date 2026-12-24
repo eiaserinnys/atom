@@ -180,6 +180,7 @@
     "empty": "Keine Strukturkarten vorhanden"
   },
   "delete_modal": {
+    "write_required": "Für den gesamten Zweig ist Schreibzugriff erforderlich.",
     "title_node": "Diesen Knoten löschen",
     "title_link": "Diesen Link löschen",
     "body_node": "\"{{name}}\" und alles darunter wird gelöscht.",

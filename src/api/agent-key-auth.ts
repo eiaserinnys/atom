@@ -114,8 +114,11 @@ export async function agentKeyPreHandler(req: FastifyRequest, reply: FastifyRepl
 
     req.jwtUser = toJwtUser(user, payload);
     req.agentScope = user.role === "admin" || user.role === "editor" ? "write" : "read";
-    if ("access_scope" in user && user.access_scope === "branches") {
-      req.branchCaller = { subject: "user", id: user.id, accessScope: "branches", canWrite: req.agentScope === "write" };
+    if ("access_scope" in user) {
+      req.mutationCaller = { subject: "user", id: user.id, accessScope: user.access_scope ?? "all", canWrite: req.agentScope === "write" };
+    }
+    if (req.mutationCaller?.accessScope === "branches") {
+      req.branchCaller = req.mutationCaller;
     }
     return;
   }
@@ -125,7 +128,12 @@ export async function agentKeyPreHandler(req: FastifyRequest, reply: FastifyRepl
   }
   req.agentScope = agent.scope;
   req.agentId = agent.agent_id;
+  req.mutationCaller = agentCaller(agent);
   req.branchCaller = agentBranchCaller(agent);
+}
+
+export function agentCaller(agent: Agent) {
+  return { subject: "key", id: agent.id, accessScope: agent.access_scope ?? "all", canWrite: agent.scope === "write" } as const;
 }
 
 export function agentBranchCaller(agent: Agent) {

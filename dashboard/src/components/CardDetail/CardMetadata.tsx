@@ -62,7 +62,7 @@ export function CardMetadata({
         <span className="text-[13px] text-foreground">{card.references.join(', ')}</span>
       </>}
       <span className="text-[13px] text-muted-foreground">{t('card.journal_limit_label')}</span>
-      {editingJournalLimit ? (
+      {node.access_level === 'read' ? <span className="text-[13px] text-foreground">{journalLimitLabel}</span> : editingJournalLimit ? (
         <div className="flex flex-col gap-1.5">
           <div className="flex gap-1.5 items-center">
             <input

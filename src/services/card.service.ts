@@ -1,3 +1,7 @@
+import { readDatabase } from "./access/read-database.js";
+import { lockTreeStructure } from "../db/queries/tree-lock.js";
+import type { BranchCaller } from "./access/branch-access.js";
+import { preserveHiddenReferences, requireBranchWrite, requireCardHome, requireNodeWrite, requireVisibleParent } from "./access/write-access.js";
 import type { Queryable } from "../db/adapter.js";
 import { getDb } from "../db/client.js";
 import {
@@ -19,9 +23,8 @@ import { deserializeArray, deserializeBoolean } from "../db/utils.js";
 import { toTreeNodeWithCard } from "./tree-node-payload.js";
 import {
   deleteTreeAndOrphanCards,
-  planTreeDeletion,
+  previewTreeDeletion,
   summarizeDeletedTree,
-  summarizeDeletion,
   type DeletionSummary,
 } from "./node-deletion.service.js";
 import { resolveWriteParentNodeId } from "./tree-parent.js";
@@ -29,7 +32,8 @@ import { assertUuidArray, assertValidCardTitle, cardNotFound } from "./service-e
 
 export async function createCard(
   agentIdOrInput: string | null | CreateCardInput,
-  inputOrUndefined?: CreateCardInput
+  inputOrUndefined?: CreateCardInput,
+  caller?: BranchCaller
 ): Promise<{ card: Card; node_id: string }> {
   // Overload resolution: support both createCard(input) and createCard(agentId, input)
   let agentId: string | null;
@@ -44,20 +48,26 @@ export async function createCard(
 
   assertValidCardTitle(input.title);
   assertUuidArray("references", input.references);
-  const { card, node } = await getDb().transaction(async (client) => {
+  const { card, visibleCard, node } = await getDb().transaction(async (client) => {
+    await lockTreeStructure(client);
+    await requireVisibleParent(client, caller, input.parent_node_id ?? null);
     const parentNodeId = await resolveWriteParentNodeId(
       client,
       input.parent_node_id ?? null
     );
-    const card = await insertCard(client, input, agentId ?? undefined);
+    await requireNodeWrite(client, caller, parentNodeId);
+    const card = await insertCard(client, input, agentId ?? undefined, caller);
     const node = await insertNode(
       client,
       card.id,
       parentNodeId,
       input.position,
-      false
+      false,
+      (ids) => requireBranchWrite(client, caller, ids),
     );
-    return { card, node };
+    const scoped = readDatabase({ dbType: getDb().dbType, query: client.query.bind(client) }, caller);
+    const visibleCard = caller?.accessScope === "branches" ? await selectCardById(scoped, card.id) : card;
+    return { card, visibleCard, node };
   });
 
   eventBus.emit("atom:event", {
@@ -70,7 +80,7 @@ export async function createCard(
     actor: agentId,
   });
 
-  return { card, node_id: node.id };
+  return { card: visibleCard ?? { ...card, references: [] }, node_id: node.id };
 }
 
 export async function getCard(id: string, db: Queryable = getDb()): Promise<Card | null> {
@@ -86,7 +96,8 @@ export async function updateCard(
   agentIdOrId: string | null,
   idOrInput: string | UpdateCardInput,
   inputOrExpected?: UpdateCardInput | number,
-  expectedVersionOrUndefined?: number
+  expectedVersionOrUndefined?: number,
+  caller?: BranchCaller
 ): Promise<UpdateCardServiceResult> {
   // Support updateCard(id, input, expectedVersion?) and updateCard(agentId, id, input, expectedVersion?).
   let agentId: string | null;
@@ -111,9 +122,14 @@ export async function updateCard(
   if (input.title !== undefined) assertValidCardTitle(input.title);
   assertUuidArray("references", input.references);
   const contentChanged = input.content !== undefined;
-  const result = await updateCardById(
-    getDb(), id, input, contentChanged, agentId ?? undefined, expectedVersion
-  );
+  const result = caller?.accessScope === "branches"
+    ? await getDb().transaction(async (client) => {
+      await lockTreeStructure(client);
+      await requireCardHome(client, caller, id, true);
+      const references = await preserveHiddenReferences(client, caller, id, input.references);
+      return updateCardById(client, id, { ...input, references }, contentChanged, agentId ?? undefined, expectedVersion);
+    })
+    : await updateCardById(getDb(), id, input, contentChanged, agentId ?? undefined, expectedVersion);
 
   if (!result) return null;
   if (result.conflict) return result;
@@ -124,12 +140,14 @@ export async function updateCard(
     data: result.card,
     actor: agentId,
   });
-  return result;
+  if (caller?.accessScope !== "branches") return result;
+  const visible = await selectCardById(readDatabase(getDb(), caller), id);
+  return { ...result, card: { ...result.card, references: visible?.references ?? [] } };
 }
 
-export async function deleteCard(id: string): Promise<DeletionSummary | null> {
+export async function deleteCard(id: string, caller?: BranchCaller): Promise<DeletionSummary | null> {
   const result = await getDb().transaction((client) =>
-    deleteTreeAndOrphanCards(client, { cardId: id })
+    deleteTreeAndOrphanCards(client, { cardId: id }, caller)
   );
   if (!result.deleted) return null;
   for (const card of result.deletedCards) {
@@ -144,9 +162,8 @@ export async function deleteCard(id: string): Promise<DeletionSummary | null> {
   return summarizeDeletedTree(result);
 }
 
-export async function previewCardDeletion(id: string, db: Queryable = getDb()): Promise<DeletionSummary | null> {
-  const plan = await planTreeDeletion(db, { cardId: id });
-  return plan ? summarizeDeletion(plan) : null;
+export async function previewCardDeletion(id: string, db: Queryable = getDb(), caller?: BranchCaller): Promise<DeletionSummary | null> {
+  return (await previewTreeDeletion(db, { cardId: id }, caller))?.summary ?? null;
 }
 
 export async function getBacklinks(cardId: string, db: Queryable & { dbType: 'sqlite' | 'postgres' } = getDb()): Promise<Card[]> {

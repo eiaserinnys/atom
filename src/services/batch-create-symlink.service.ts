@@ -1,3 +1,5 @@
+import type { BranchCaller } from "./access/branch-access.js";
+import { requireBranchWrite, requireCardHome, requireNodeWrite, requireVisibleParent } from "./access/write-access.js";
 import { insertCard } from "../db/queries/cards.js";
 import { insertNode } from "../db/queries/tree.js";
 import type { Queryable } from "../db/queryable.js";
@@ -18,6 +20,7 @@ interface ProcessBatchCreatesContext {
   result: BatchOpResult;
   patches: AtomPatchEvent[];
   actor: string | null;
+  caller?: BranchCaller;
 }
 
 interface ProcessBatchSymlinksContext {
@@ -27,6 +30,7 @@ interface ProcessBatchSymlinksContext {
   result: BatchOpResult;
   patches: AtomPatchEvent[];
   actor: string | null;
+  caller?: BranchCaller;
 }
 
 interface BatchParentReference {
@@ -98,6 +102,7 @@ export async function processBatchCreates({
   result,
   patches,
   actor,
+  caller,
 }: ProcessBatchCreatesContext): Promise<void> {
   for (const item of creates) assertValidCardTitle(item.title);
   const sorted = topologicalSortCreates(creates);
@@ -109,10 +114,12 @@ export async function processBatchCreates({
       tempIdToNodeId,
       (tempId) => `Internal error: resolved node_id not found for temp_id "${tempId}"`
     );
+    await requireVisibleParent(db, caller, parentNodeId);
     const effectiveParentNodeId = item.parent_temp_id === undefined
       ? await resolveWriteParentNodeId(db, parentNodeId)
       : parentNodeId;
 
+    await requireNodeWrite(db, caller, effectiveParentNodeId);
     const card = await insertCard(db, {
       card_type: item.card_type,
       title: item.title,
@@ -122,14 +129,15 @@ export async function processBatchCreates({
       content_timestamp: item.content_timestamp ?? null,
       source_type: item.source_type ?? null,
       source_ref: item.source_ref ?? null,
-    }, actor ?? undefined);
+    }, actor ?? undefined, caller);
 
     const node = await insertNode(
       db,
       card.id,
       effectiveParentNodeId,
       item.position,
-      false
+      false,
+      (ids) => requireBranchWrite(db, caller, ids),
     );
 
     tempIdToNodeId.set(item.temp_id, node.id);
@@ -157,26 +165,31 @@ export async function processBatchSymlinks({
   result,
   patches,
   actor,
+  caller,
 }: ProcessBatchSymlinksContext): Promise<void> {
   const tempIdToNodeId = createTempIdToNodeId(created);
 
   for (const item of symlinks) {
+    await requireCardHome(db, caller, item.card_id, false);
     await assertCardExists(db, item.card_id);
     const parentNodeId = resolveParentNodeId(
       item,
       tempIdToNodeId,
       (tempId) => `Symlink: parent_temp_id "${tempId}" not found among batch creates`
     );
+    await requireVisibleParent(db, caller, parentNodeId);
     const effectiveParentNodeId = item.parent_temp_id === undefined
       ? await resolveWriteParentNodeId(db, parentNodeId)
       : parentNodeId;
 
+    await requireNodeWrite(db, caller, effectiveParentNodeId);
     const node = await insertNode(
       db,
       item.card_id,
       effectiveParentNodeId,
       item.position,
-      true
+      true,
+      (ids) => requireBranchWrite(db, caller, ids),
     );
     result.symlinked.push(node.id);
     patches.push({

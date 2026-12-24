@@ -201,6 +201,7 @@
     "empty": "没有可用的结构卡片"
   },
   "delete_modal": {
+    "write_required": "需要对整个分支拥有写入权限。",
     "title_node": "删除此节点",
     "title_link": "删除此链接",
     "body_node": "\"{{name}}\" 及其下方的所有内容都将被删除。",

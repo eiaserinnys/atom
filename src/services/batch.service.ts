@@ -1,3 +1,4 @@
+import type { BranchCaller } from "./access/branch-access.js";
 import { getDb } from "../db/client.js";
 import { assertTreeParent, selectNodeById } from "../db/queries/tree.js";
 import type {
@@ -26,7 +27,8 @@ export { topologicalSortCreates } from "./batch-create-symlink.service.js";
 
 export async function executeBatchOp(
   agentIdOrInput: string | null | BatchOpInput,
-  inputOrUndefined?: BatchOpInput
+  inputOrUndefined?: BatchOpInput,
+  caller?: BranchCaller
 ): Promise<BatchOpResult> {
   // Overload resolution: support both executeBatchOp(input) and executeBatchOp(agentId, input)
   let agentId: string | null;
@@ -43,9 +45,7 @@ export async function executeBatchOp(
 
   const batchWarnings: string[] = [];
   const { result, patches } = await getDb().transaction(async (client) => {
-    if ((input.moves?.length ?? 0) > 0 || (input.child_orders?.length ?? 0) > 0) {
-      await lockTreeStructure(client);
-    }
+    await lockTreeStructure(client);
 
     const result: BatchOpResult = {
       created: [],
@@ -67,6 +67,7 @@ export async function executeBatchOp(
         result,
         patches,
         actor: agentId,
+        caller,
       });
     }
 
@@ -79,6 +80,7 @@ export async function executeBatchOp(
         result,
         patches,
         actor: agentId,
+        caller,
       });
     }
 
@@ -90,6 +92,7 @@ export async function executeBatchOp(
         result,
         patches,
         actor: agentId,
+        caller,
       });
     }
 
@@ -103,6 +106,7 @@ export async function executeBatchOp(
         result,
         patches,
         actor: agentId,
+        caller,
       });
     }
 
@@ -119,6 +123,7 @@ export async function executeBatchOp(
         patches,
         warnings: batchWarnings,
         actor: agentId,
+        caller,
       });
     }
 
@@ -135,6 +140,7 @@ export async function executeBatchOp(
         result,
         patches,
         actor: agentId,
+        caller,
       });
     }
 
@@ -146,6 +152,7 @@ export async function executeBatchOp(
         result,
         patches,
         actor: agentId,
+        caller,
       });
     }
 

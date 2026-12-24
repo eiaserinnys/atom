@@ -24,14 +24,14 @@ export async function cardRoutes(app: FastifyInstance): Promise<void> {
 
   // POST /cards
   app.post("/cards", async (req, reply) => {
-    const { card, node_id } = await createCard(parseCreateCardBody(req.body));
+    const { card, node_id } = await createCard(null, parseCreateCardBody(req.body), req.mutationCaller);
     return reply.code(201).send({ ...card, node_id });
   });
 
   // PUT /cards/:id
   app.put<{ Params: { id: string } }>("/cards/:id", async (req, reply) => {
     const body = req.body as Record<string, unknown>;
-    const updated = await updateCard(req.params.id, {
+    const updated = await updateCard(null, req.params.id, {
       title: body["title"] as string | undefined,
       content: body["content"] as string | null | undefined,
       tags: body["tags"] as string[] | undefined,
@@ -39,7 +39,7 @@ export async function cardRoutes(app: FastifyInstance): Promise<void> {
       content_timestamp: body["content_timestamp"] as string | null | undefined,
       source_type: body["source_type"] as string | null | undefined,
       source_ref: body["source_ref"] as string | null | undefined,
-    }, body["expected_version"] as number | undefined);
+    }, body["expected_version"] as number | undefined, req.mutationCaller);
     if (!updated) throw await cardNotFound(req.params.id);
     if (updated.conflict) {
       return reply.code(409).send({
@@ -54,7 +54,7 @@ export async function cardRoutes(app: FastifyInstance): Promise<void> {
 
   // DELETE /cards/:id
   app.delete<{ Params: { id: string } }>("/cards/:id", async (req, reply) => {
-    if (!(await deleteCard(req.params.id))) throw await cardNotFound(req.params.id);
+    if (!(await deleteCard(req.params.id, req.mutationCaller))) throw await cardNotFound(req.params.id);
     return reply.code(204).send();
   });
 

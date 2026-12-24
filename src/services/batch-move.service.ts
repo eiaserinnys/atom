@@ -1,3 +1,5 @@
+import type { BranchCaller } from "./access/branch-access.js";
+import { requireMoveWrite, requireNodeWrite, requireVisibleParent } from "./access/write-access.js";
 import { moveNode, selectNodeById } from "../db/queries/tree.js";
 import type { Queryable } from "../db/queryable.js";
 import type {
@@ -19,6 +21,7 @@ interface ProcessBatchMovesContext {
   patches: AtomPatchEvent[];
   warnings: string[];
   actor: string | null;
+  caller?: BranchCaller;
 }
 
 export async function processBatchMoves({
@@ -29,21 +32,27 @@ export async function processBatchMoves({
   patches,
   warnings,
   actor,
+  caller,
 }: ProcessBatchMovesContext): Promise<void> {
   const tempIdToNodeId = new Map<string, string>(
     created.map((item) => [item.temp_id, item.node_id])
   );
 
   for (const item of moves) {
+    await requireNodeWrite(db, caller, item.node_id);
     const oldNode = await selectNodeById(db, item.node_id);
     if (!oldNode) {
       throw await nodeNotFound(item.node_id, "Node", db);
     }
 
     const requestedParent = resolveMoveParent(item, oldNode.parent_node_id, tempIdToNodeId);
+    await requireVisibleParent(
+      db, caller, requestedParent, item.new_parent_node_id === undefined && item.parent_temp_id === undefined,
+    );
     const effectiveParent = item.parent_temp_id !== undefined
       ? requestedParent
       : await resolveWriteParentNodeId(db, requestedParent);
+    await requireMoveWrite(db, caller, oldNode, effectiveParent, item.before, item.after);
     const { key, warnings: moveWarnings } = await resolvePositionKey(
       db,
       effectiveParent,
@@ -53,7 +62,8 @@ export async function processBatchMoves({
         after: item.after,
         to: item.to,
         position: item.new_position,
-      }
+      },
+      caller,
     );
     warnings.push(...moveWarnings);
 

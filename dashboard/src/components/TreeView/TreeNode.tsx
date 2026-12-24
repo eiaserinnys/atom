@@ -53,6 +53,8 @@ function TreeNodeComponent({ node, selectedNodeId, onSelect, searchRanks = {}, d
   const isDropTarget = overId === node.id && activeId !== node.id;
   const currentDropZone = isDropTarget ? dropZone : null;
 
+  const canDrag = node.placement_writable !== false && node.move_allowed !== false;
+
   // @dnd-kit draggable
   const {
     attributes,
@@ -61,6 +63,7 @@ function TreeNodeComponent({ node, selectedNodeId, onSelect, searchRanks = {}, d
     transform,
   } = useDraggable({
     id: node.id,
+    disabled: !canDrag,
     data: { node },
   });
 
@@ -107,8 +110,13 @@ function TreeNodeComponent({ node, selectedNodeId, onSelect, searchRanks = {}, d
       <div
         ref={combinedRef}
         data-tree-row=""
-        {...attributes}
-        {...listeners}
+        {...(canDrag ? attributes : { role: 'button', tabIndex: 0 })}
+        {...(canDrag ? listeners : { onKeyDown: (event: React.KeyboardEvent<HTMLDivElement>) => {
+          if (event.key === 'Enter' || event.key === ' ') {
+            event.preventDefault();
+            onSelect(node.id);
+          }
+        } })}
         className={`relative flex items-center gap-1 max-md:gap-2 py-0.5 max-md:py-2 pr-2 max-md:pr-3 cursor-pointer rounded-none mx-1 transition-colors min-h-[26px] max-md:min-h-[42px] touch-pan-y ${
           isDragging
             ? 'opacity-40'

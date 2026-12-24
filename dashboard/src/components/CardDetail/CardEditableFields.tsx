@@ -9,6 +9,7 @@ import { Spinner } from '../Spinner';
 
 interface CardEditableFieldsProps {
   card: CardData;
+  readOnly?: boolean;
   t: TFunction;
   saving: boolean;
   titleSaveError: string | null;
@@ -36,6 +37,7 @@ function startEditOnKeyboard(event: KeyboardEvent<HTMLDivElement>, startEdit: ()
 
 export function CardEditableFields({
   card,
+  readOnly,
   t,
   saving,
   titleSaveError,
@@ -56,7 +58,7 @@ export function CardEditableFields({
   return (
     <>
       <div className="flex flex-col gap-1.5">
-        {editingTitle ? (
+        {readOnly ? <div className="text-base font-semibold text-foreground py-1.5">{card.title}</div> : editingTitle ? (
           <div className="-mx-2">
             <input
               className="w-full px-2 py-1.5 border border-border bg-input text-foreground font-sans text-base font-semibold focus:outline-none"
@@ -102,7 +104,7 @@ export function CardEditableFields({
       </div>
 
       <div className="flex flex-col gap-1.5">
-        {editingContent ? (
+        {!readOnly && editingContent ? (
           <div className="-mx-2">
             <textarea
               className="w-full px-2 py-1.5 border border-border bg-input text-foreground font-sans focus:outline-none text-base leading-[1.7] resize-none"
@@ -131,13 +133,13 @@ export function CardEditableFields({
           </div>
         ) : (
           <div
-            className="text-base text-foreground -mx-2 px-2 py-1.5 border border-transparent cursor-pointer transition-colors hover:border-border hover:bg-muted"
-            onClick={onStartContentEdit}
-            onKeyDown={(event) => startEditOnKeyboard(event, onStartContentEdit)}
-            role="button"
-            tabIndex={0}
-            aria-label={t('card.edit_content')}
-            title={t('card.click_to_edit')}
+            className={`text-base text-foreground -mx-2 px-2 py-1.5 border border-transparent${readOnly ? "" : " cursor-pointer transition-colors hover:border-border hover:bg-muted"}`}
+            onClick={readOnly ? undefined : onStartContentEdit}
+            onKeyDown={readOnly ? undefined : (event) => startEditOnKeyboard(event, onStartContentEdit)}
+            role={readOnly ? undefined : "button"}
+            tabIndex={readOnly ? undefined : 0}
+            aria-label={readOnly ? undefined : t('card.edit_content')}
+            title={readOnly ? undefined : t('card.click_to_edit')}
           >
             {card.content ? (
               <div className="markdown-content">

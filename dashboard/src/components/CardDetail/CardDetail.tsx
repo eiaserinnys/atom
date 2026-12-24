@@ -237,6 +237,7 @@ export function CardDetail({ nodeId, verdict }: CardDetailProps) {
         {node && card && !isLoading && (
           <>
             <CardEditableFields
+              readOnly={node.access_level === 'read'}
               card={card}
               t={t}
               saving={saving}

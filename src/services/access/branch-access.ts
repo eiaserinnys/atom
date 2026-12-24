@@ -92,3 +92,16 @@ export async function nodeAccessLevel(
   );
   return rows[0]?.level === 2 ? "write" : rows[0] ? "read" : "none";
 }
+
+export async function writableCardIds(db: Queryable, caller: BranchCaller, cardIds: string[]): Promise<Set<string>> {
+  if (!caller.canWrite || cardIds.length === 0) return new Set();
+  if (caller.accessScope === "all") return new Set(cardIds);
+  const { ctes, values } = branchAccessSql(caller);
+  const placeholders = cardIds.map((_, index) => "$" + (values.length + index + 1)).join(", ");
+  const { rows } = await db.query<{ card_id: string }>(
+    `WITH RECURSIVE ${ctes}
+     SELECT card_id FROM readable_card_grants WHERE level = 2 AND card_id IN (${placeholders})`,
+    [...values, ...cardIds],
+  );
+  return new Set(rows.map((row) => row.card_id));
+}

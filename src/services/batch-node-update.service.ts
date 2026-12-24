@@ -1,3 +1,5 @@
+import type { BranchCaller } from "./access/branch-access.js";
+import { requireNodeSettingsWrite } from "./access/write-access.js";
 import { updateNodeProperties } from "../db/queries/tree.js";
 import type { Queryable } from "../db/queryable.js";
 import type {
@@ -15,6 +17,7 @@ interface ProcessBatchNodeUpdatesContext {
   result: BatchOpResult;
   patches: AtomPatchEvent[];
   actor: string | null;
+  caller?: BranchCaller;
 }
 
 export async function processBatchNodeUpdates({
@@ -23,8 +26,10 @@ export async function processBatchNodeUpdates({
   result,
   patches,
   actor,
+  caller,
 }: ProcessBatchNodeUpdatesContext): Promise<void> {
   for (const item of nodeUpdates) {
+    await requireNodeSettingsWrite(db, caller, item.node_id);
     await applyNodeUpdate(db, item, result, patches, actor);
   }
 }

@@ -352,6 +352,7 @@
     "empty": "No structure cards available"
   },
   "delete_modal": {
+    "write_required": "Write access is needed throughout the branch.",
     "title_node": "Delete this node",
     "title_link": "Delete this link",
     "body_node": "\"{{name}}\" and everything below it will be deleted.",

@@ -1,3 +1,6 @@
+import { readDatabase } from "./access/read-database.js";
+import type { BranchCaller } from "./access/branch-access.js";
+import { requireBranchWrite, requireCardHome, requireMoveWrite, requireNodeSettingsWrite, requireNodeWrite, requireVisibleParent } from "./access/write-access.js";
 import type { Queryable } from "../db/adapter.js";
 import { getDb } from "../db/client.js";
 import {
@@ -31,9 +34,8 @@ import {
 import { loadTreeCompileContext } from "./tree-compile-context.service.js";
 import {
   deleteTreeAndOrphanCards,
-  planTreeDeletion,
+  previewTreeDeletion,
   summarizeDeletedTree,
-  summarizeDeletion,
   type DeletionSummary,
 } from "./node-deletion.service.js";
 import { resolveParentNodeId, resolveWriteParentNodeId } from "./tree-parent.js";
@@ -289,27 +291,34 @@ function selectSectionHead(sections: CompileSection[], headChars: number): Compi
 export async function createSymlink(
   card_id: string,
   parent_node_id: string | null,
-  position?: number
+  position?: number,
+  caller?: BranchCaller,
 ): Promise<TreeNode> {
   const db = getDb();
-  await assertCardExists(db, card_id);
-  const effectiveParentNodeId = await resolveWriteParentNodeId(db, parent_node_id);
-  const node = await insertNode(db, card_id, effectiveParentNodeId, position, true);
+  const node = await db.transaction(async (client) => {
+    await lockTreeStructure(client);
+    await requireCardHome(client, caller, card_id, false);
+    await requireVisibleParent(client, caller, parent_node_id);
+    await assertCardExists(client, card_id);
+    const parent = await resolveWriteParentNodeId(client, parent_node_id);
+    await requireNodeWrite(client, caller, parent);
+    return insertNode(client, card_id, parent, position, true, (ids) => requireBranchWrite(client, caller, ids));
+  });
   eventBus.emit("atom:event", {
     type: "node:created",
     nodeId: node.id,
     cardId: card_id,
-    parentNodeId: effectiveParentNodeId,
+    parentNodeId: node.parent_node_id,
     node: await toTreeNodeWithCard(db, node),
     actor: null,
   });
   return node;
 }
 
-export async function deleteNode(nodeId: string): Promise<DeletionSummary | null> {
+export async function deleteNode(nodeId: string, caller?: BranchCaller): Promise<DeletionSummary | null> {
   const db = getDb();
   const result = await db.transaction((client) =>
-    deleteTreeAndOrphanCards(client, { nodeId })
+    deleteTreeAndOrphanCards(client, { nodeId }, caller)
   );
   if (!result.deleted) return null;
   eventBus.emit("atom:event", {
@@ -335,28 +344,32 @@ export interface NodeDeletionPreview extends DeletionSummary {
   target: "node" | "symlink";
 }
 
-export async function previewNodeDeletion(nodeId: string, db: Queryable = getDb()): Promise<NodeDeletionPreview | null> {
-  const plan = await planTreeDeletion(db, { nodeId });
+export async function previewNodeDeletion(nodeId: string, db: Queryable = getDb(), caller?: BranchCaller): Promise<NodeDeletionPreview | null> {
+  const plan = await previewTreeDeletion(db, { nodeId }, caller);
   if (!plan) return null;
   return {
     target: plan.isCanonicalTarget ? "node" : "symlink",
-    ...summarizeDeletion(plan),
+    ...plan.summary,
   };
 }
 
 export async function moveNode(
   nodeId: string,
-  opts: MoveNodeOptions
+  opts: MoveNodeOptions,
+  caller?: BranchCaller,
 ): Promise<{ node: TreeNode | null; warnings: string[] }> {
   const db = getDb();
   const moved = await db.transaction(async (client) => {
     await lockTreeStructure(client);
+    await requireNodeWrite(client, caller, nodeId);
     const oldNode = await selectNodeById(client, nodeId);
     if (!oldNode) return null;
     const requestedParent = opts.parent_node_id === undefined
       ? oldNode.parent_node_id
       : opts.parent_node_id;
+    await requireVisibleParent(client, caller, requestedParent, opts.parent_node_id === undefined);
     const effectiveParent = await resolveWriteParentNodeId(client, requestedParent);
+    await requireMoveWrite(client, caller, oldNode, effectiveParent, opts.before, opts.after);
     // Validate before position resolution, which may rekey siblings.
     await assertTreeParent(client, nodeId, effectiveParent);
     const { key, warnings } = await resolvePositionKey(client, effectiveParent, nodeId, {
@@ -364,7 +377,7 @@ export async function moveNode(
       after: opts.after,
       to: opts.to,
       position: opts.position,
-    });
+    }, caller);
     const node = await moveNodeQuery(client, nodeId, effectiveParent, key);
     return { oldNode, effectiveParent, node, warnings };
   });
@@ -401,7 +414,8 @@ export async function moveNode(
  */
 export async function updateNodeProperties(
   nodeId: string,
-  props: { journal_limit?: number | null }
+  props: { journal_limit?: number | null },
+  caller?: BranchCaller,
 ): Promise<TreeNode | null> {
   // The DB layer is the canonical guard for partial-update semantics
   // (see `updateNodeProperties` in `db/queries/tree.ts`): it returns
@@ -409,7 +423,15 @@ export async function updateNodeProperties(
   // that flag rather than re-deriving it from `props` here, so adding a
   // new updatable column requires changes in exactly one place.
   const db = getDb();
-  const { node, updated } = await updateNodePropertiesQuery(db, nodeId, props);
+  const { node, updated, response } = await db.transaction(async (client) => {
+    await lockTreeStructure(client);
+    await requireNodeSettingsWrite(client, caller, nodeId);
+    const result = await updateNodePropertiesQuery(client, nodeId, props);
+    const response = caller?.accessScope === "branches" && result.node
+      ? await selectNodeById(readDatabase({ dbType: db.dbType, query: client.query.bind(client) }, caller), nodeId)
+      : result.node;
+    return { ...result, response };
+  });
   if (node && updated) {
     eventBus.emit("atom:event", {
       type: "node:updated",
@@ -418,7 +440,7 @@ export async function updateNodeProperties(
       actor: null,
     });
   }
-  return node;
+  return response;
 }
 
 /**

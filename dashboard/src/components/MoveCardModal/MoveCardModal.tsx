@@ -31,7 +31,7 @@ interface StructureNodeItemProps {
 }
 
 function StructureNodeItem({ node, excludeIds, selectedId, onSelect, depth = 0 }: StructureNodeItemProps) {
-  const isExcluded = excludeIds.has(node.id);
+  const isExcluded = excludeIds.has(node.id) || node.access_level === 'read';
   const isSelected = selectedId === node.id;
   const structureChildren = node.children?.filter(c => c.card.card_type === 'structure') ?? [];
 
