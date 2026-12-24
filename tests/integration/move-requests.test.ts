@@ -8,7 +8,8 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { registerTreeTools } from "../../src/mcp/tools/tree_tools.js";
 import { selectNodeById } from "../../src/db/queries/tree.js";
 import { createCard } from "../../src/services/card.service.js";
-import { deleteNode } from "../../src/services/tree.service.js";
+import { readDatabase } from "../../src/services/access/read-database.js";
+import { deleteNode, getNode } from "../../src/services/tree.service.js";
 import { nodeAccessLevel, type BranchCaller } from "../../src/services/access/branch-access.js";
 import { decideMoveRequest, listMoveRequests, requestNodeMove } from "../../src/services/move-request.service.js";
 import { withMigration017 } from "./migration-018-fixture.js";
@@ -53,8 +54,26 @@ describe.each(["postgres", "sqlite"] as const)("move requests on %s", backend =>
 
       let pending = await requestNodeMove(node, destination, creator);
       expect((await listMoveRequests(creator)).requests[0]).toMatchObject({ can_cancel: true, can_decide: false });
-      expect((await listMoveRequests(approver)).requests[0]).toMatchObject({ can_decide: true });
-      await expect(decideMoveRequest(pending.id, "approved", creator)).rejects.toMatchObject({ statusCode: 403 });
+      expect((await listMoveRequests(approver)).requests[0]).toMatchObject({
+        can_decide: true, requester_label: "creator@example.test", node_id: null,
+        source_title: null, source_parent_title: null, source_path: [],
+      });
+      expect(await getNode(node, readDatabase(db, approver))).toBeNull();
+      await grant(node, approver, "read");
+      expect((await listMoveRequests(approver)).requests[0]).toMatchObject({
+        node_id: node, source_path: ["Requested branch"], source_parent_title: null,
+      });
+      expect(await getNode(node, readDatabase(db, approver))).not.toBeNull();
+      await db.query("DELETE FROM branch_grants WHERE node_id = $1 AND user_id = $2", [node, approver.id]);
+      await db.query("UPDATE branch_grants SET level = 'read' WHERE node_id = $1 AND user_id = $2", [home, creator.id]);
+      await db.query("UPDATE branch_grants SET level = 'write' WHERE node_id = $1 AND user_id = $2", [destination, creator.id]);
+      await expect(decideMoveRequest(pending.id, "approved", creator)).rejects.toMatchObject({
+        statusCode: 403, message: "Another person must approve this move request",
+      });
+      expect((await selectNodeById(db, node))?.parent_node_id).toBe(home);
+      expect((await listMoveRequests(creator)).requests[0]).toMatchObject({ status: "pending", can_decide: false });
+      await db.query("UPDATE branch_grants SET level = 'write' WHERE node_id = $1 AND user_id = $2", [home, creator.id]);
+      await db.query("UPDATE branch_grants SET level = 'read' WHERE node_id = $1 AND user_id = $2", [destination, creator.id]);
       expect(await decideMoveRequest(pending.id, "cancelled", creator)).toMatchObject({ status: "cancelled" });
 
       pending = await requestNodeMove(node, destination, creator);
@@ -111,12 +130,19 @@ describe.each(["postgres", "sqlite"] as const)("move requests on %s", backend =>
       await server.connect(serverTransport);
       await client.connect(clientTransport);
       try {
+        await db.query("UPDATE users SET access_scope = 'all'");
         const args = { node_id: keyNode, destination_node_id: destination };
         const result = await client.callTool({ name: "request_node_move", arguments: args });
         expect(result.isError).not.toBe(true);
         expect((await listMoveRequests(keyCaller)).requests).toEqual([
           expect.objectContaining({ node_id: keyNode, requester_kind: "key", can_decide: false }),
         ]);
+        const inbox = await listMoveRequests({ ...approver, accessScope: "all" });
+        expect(inbox.enabled).toBe(false);
+        expect(inbox.requests).toContainEqual(expect.objectContaining({
+          node_id: keyNode, requester_label: "request-key",
+          source_path: ["Original branch", "Key-created card"], can_decide: true,
+        }));
         const { tools } = await client.listTools();
         expect(tools.some(tool => /approve|reject|decide/.test(tool.name))).toBe(false);
         await expect(decideMoveRequest((await listMoveRequests(keyCaller)).requests[0].id, "approved", keyCaller))

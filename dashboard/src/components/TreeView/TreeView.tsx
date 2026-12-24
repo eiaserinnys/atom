@@ -278,7 +278,7 @@ export function TreeView({ selectedNodeId, onSelect, initialSelectedNodeId, sear
               y={contextMenu.y}
               items={[
                 ...buildContextMenuItems(contextMenu.node),
-                ...(moveRequestsEnabled && !contextMenu.node.is_symlink ? [{ label: 'Ask to move', onClick: () => {
+                ...(moveRequestsEnabled && !contextMenu.node.is_symlink ? [{ label: t('move_requests.ask'), onClick: () => {
                   askMutation.reset();
                   setModal({ type: 'move', node: contextMenu.node, requestMove: true });
                 } }] : []),
@@ -310,7 +310,7 @@ export function TreeView({ selectedNodeId, onSelect, initialSelectedNodeId, sear
             <MoveCardModal
               nodeToMove={modal.node}
               requestMove={modal.requestMove}
-              error={modal.requestMove ? askMutation.error?.message : undefined}
+              error={modal.requestMove && askMutation.isError ? t('move_requests.send_failed') : undefined}
               onConfirm={(targetParentNodeId) => {
                 if (modal.requestMove) {
                   askMutation.mutate({ nodeId: modal.node.id, destinationId: targetParentNodeId }, { onSuccess: closeDialogToOpener });

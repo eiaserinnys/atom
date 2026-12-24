@@ -32,7 +32,7 @@ function AppInner() {
   const { t } = useTranslation();
   const auth = useAuth();
   const [showMoveRequests, setShowMoveRequests] = useState(false);
-  const moveRequests = useQuery({ queryKey: moveRequestsKey, queryFn: getMoveRequests, enabled: auth.authenticated && auth.id !== BYPASS_USER_ID });
+  const moveRequests = useQuery({ queryKey: moveRequestsKey, queryFn: getMoveRequests, refetchInterval: 30_000, enabled: auth.authenticated && auth.id !== BYPASS_USER_ID });
   const [initialSelectedNodeId] = useState(() => window.location.hash.slice(1) || undefined);
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
   const [isConfigOpen, setIsConfigOpen] = useState(false);
@@ -76,6 +76,7 @@ function AppInner() {
   useAtomEvents(actualNodeId);
   if (auth.loading) return <div className="h-dvh bg-background"><PanelState><Spinner label={t('common.loading')} /></PanelState></div>;
   if (!auth.authenticated) return <LoginPage />;
+  const showMoveRequestsButton = moveRequests.data?.enabled || moveRequests.data?.requests.some(move => move.can_decide || move.can_cancel);
   const showConfigButton = auth.role !== null;
   return <SystemProvider><div className="h-dvh flex flex-col bg-background text-foreground overflow-hidden">
     <RestartBanner /><ReconnectOverlay />
@@ -86,13 +87,18 @@ function AppInner() {
         {!isMobile && showConfigButton && <button className="index-action w-8 h-8 !p-0 text-muted-foreground hover:text-foreground transition-colors shrink-0" onClick={() => setIsConfigOpen(true)} aria-label={t('app.settings')}>
           <Settings className="w-4 h-4" strokeWidth={1.75} />
         </button>}
-        {moveRequests.data?.enabled && <button className="index-action text-sm" aria-pressed={showMoveRequests} onClick={() => setShowMoveRequests(open => !open)}>Move requests</button>}
+        {(showMoveRequestsButton || showMoveRequests) && <button className="index-action text-sm" aria-pressed={showMoveRequests} onClick={() => setShowMoveRequests(open => !open)}>{t('move_requests.title')}</button>}
         <ThemeToggle />
       </div>
     </header>
     {!isMobile && showConfigButton && <ConfigModal isOpen={isConfigOpen} onClose={() => setIsConfigOpen(false)} currentUserRole={auth.role!} currentUserEmail={auth.email ?? ''} />}
     <main className="flex-1 min-h-0 overflow-hidden">
-      {showMoveRequests && moveRequests.data?.enabled ? <MoveRequestsPage /> : isMobile ? <MobileLayout moveRequestsEnabled={moveRequests.data?.enabled} explorationState={explorationState} selectedNodeId={actualNodeId} onSelectNode={handleSelectNode} initialSelectedNodeId={initialSelectedNodeId} request={request} searchResults={searchResults} verdict={verdict} onSearchSelect={selectSearchNode} onSubmitSearch={submitSearch} onResults={handleSearchResults} revealRequest={revealRequest} onOpenInTree={openSearchNodeInTree} visualSearch={visualSearch} /> :
+      {showMoveRequests ? <MoveRequestsPage onOpenCard={nodeId => {
+        handleSelectNode(nodeId);
+        setRevealRequest(value => value + 1);
+        setCenterMode('compile');
+        setShowMoveRequests(false);
+      }} /> : isMobile ? <MobileLayout moveRequestsEnabled={moveRequests.data?.enabled} explorationState={explorationState} selectedNodeId={actualNodeId} onSelectNode={handleSelectNode} initialSelectedNodeId={initialSelectedNodeId} request={request} searchResults={searchResults} verdict={verdict} onSearchSelect={selectSearchNode} onSubmitSearch={submitSearch} onResults={handleSearchResults} revealRequest={revealRequest} onOpenInTree={openSearchNodeInTree} visualSearch={visualSearch} /> :
         <ThreePanelLayout onLayoutWidthsChange={setWidths}
           left={<TreeView moveRequestsEnabled={moveRequests.data?.enabled} canCreateRoot={auth.role !== 'viewer' && !auth.branchRestricted} selectedNodeId={actualNodeId} onSelect={handleSelectNode} initialSelectedNodeId={initialSelectedNodeId} searchResults={searchResults} showLogout={auth.id !== BYPASS_USER_ID} revealRequest={revealRequest} />}
           center={<CenterWorkspace explorationState={explorationState} nodeId={actualNodeId} mode={centerMode} onModeChange={setCenterMode} request={request} onSelectNode={selectSearchNode} onResults={handleSearchResults} onOpenInTree={openSearchNodeInTree} visualSearch={visualSearch} />}

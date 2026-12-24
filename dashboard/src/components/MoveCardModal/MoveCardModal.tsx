@@ -109,9 +109,9 @@ export function MoveCardModal({ nodeToMove, onConfirm, onClose, isLoading = fals
         aria-labelledby={titleId}
         className="bg-card border border-border rounded-none shadow-card w-full max-w-sm mx-4 p-6 flex flex-col gap-4 max-h-[70vh]"
       >
-        <h2 id={titleId} className="text-base font-semibold text-foreground">{requestMove ? 'Ask to move' : t('move_modal.title')}</h2>
+        <h2 id={titleId} className="text-base font-semibold text-foreground">{requestMove ? t('move_requests.ask') : t('move_modal.title')}</h2>
 
-        <p className="text-[13px] text-muted-foreground">{requestMove ? 'Choose a destination. After approval, access will follow that destination.' : t('move_modal.select_hint')}</p>
+        <p className="text-[13px] text-muted-foreground">{requestMove ? t('move_requests.choose') : t('move_modal.select_hint')}</p>
 
         <div className="flex-1 overflow-y-auto border border-border rounded-none px-1 py-1 min-h-[120px] flex flex-col">
           {treeLoading && (
@@ -147,7 +147,7 @@ export function MoveCardModal({ nodeToMove, onConfirm, onClose, isLoading = fals
             disabled={!selectedId || isLoading}
             className="px-3 py-1.5 text-sm bg-primary hover:opacity-90 text-primary-foreground rounded-none transition-colors disabled:opacity-40 disabled:cursor-not-allowed inline-flex items-center gap-1.5"
           >
-            {isLoading && <Spinner size="sm" />}{requestMove ? 'Send request' : t('move_modal.confirm_btn')}
+            {isLoading && <Spinner size="sm" />}{requestMove ? t('move_requests.send') : t('move_modal.confirm_btn')}
           </button>
         </div>
       </div>

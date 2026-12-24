@@ -1,10 +1,11 @@
 import { randomUUID } from "node:crypto";
 import { getDb } from "../db/client.js";
 import { insertMoveRequest, resolveMoveRequest, selectMoveRequest, selectMoveRequests } from "../db/queries/move-requests.js";
-import { assertTreeParent, moveNode, selectNodeById, TreeCycleError } from "../db/queries/tree.js";
+import { assertTreeParent, getNodeBreadcrumbs, moveNode, selectNodeById, TreeCycleError } from "../db/queries/tree.js";
 import { lockTreeStructure } from "../db/queries/tree-lock.js";
 import type { Queryable } from "../db/queryable.js";
 import { nodeAccessLevel, type BranchCaller } from "./access/branch-access.js";
+import { readDatabase } from "./access/read-database.js";
 import { requireVisibleParent } from "./access/write-access.js";
 import { ConflictError, InvalidInputError, NotFoundError, ServiceError } from "./service-errors.js";
 import { isUuid } from "../shared/uuid.js";
@@ -87,6 +88,9 @@ export async function decideMoveRequest(
     if (decision === "cancelled" && !isRequester) {
       throw new NotFoundError("NODE_NOT_FOUND", "Move request not found");
     }
+    if (decision === "approved" && isRequester) {
+      throw new ServiceError(403, "WRITE_ACCESS_REQUIRED", "Another person must approve this move request");
+    }
     let reason: string | null = null;
     if (decision !== "cancelled") {
       // Hold permission changes until the destination check and move commit together.
@@ -162,6 +166,7 @@ export async function listMoveRequests(caller: BranchCaller) {
     `SELECT 1 FROM users WHERE access_scope = 'branches'
      UNION ALL SELECT 1 FROM agents WHERE access_scope = 'branches' LIMIT 1`,
   );
+  const visibleDb = readDatabase(db, caller);
   const requests = [];
   for (const { branch_snapshot, ...request } of await selectMoveRequests(db, caller.subject, caller.id)) {
     const canCancel = request.requester_kind === caller.subject && request.requester_id === caller.id;
@@ -169,24 +174,24 @@ export async function listMoveRequests(caller: BranchCaller) {
     const canDecide = caller.subject === "user" && caller.canWrite && destination !== null
       && await nodeAccessLevel(db, caller, destination.id) === "write";
     if (!canCancel && !canDecide) continue;
-    const source = await selectNodeById(db, request.node_id);
-    const { rows: labels } = await db.query<{ id: string; title: string }>(
-      `SELECT n.id, c.title FROM tree_nodes n JOIN cards c ON c.id = n.card_id
-       WHERE n.id IN ($1, $2, $3)`,
-      [request.node_id, request.destination_node_id, source?.parent_node_id ?? null],
-    );
-    const title = (id: string | null | undefined) => labels.find((label) => label.id === id)?.title ?? null;
-    const location = source?.parent_node_id;
-    const canSeeLocation = location && await nodeAccessLevel(db, caller, location) !== "none";
-    const canSeeSource = canDecide || await nodeAccessLevel(db, caller, request.node_id) !== "none";
-    const canSeeDestination = canDecide || await nodeAccessLevel(db, caller, request.destination_node_id) !== "none";
+    const paths = await getNodeBreadcrumbs(visibleDb, [request.node_id, request.destination_node_id]);
+    const sourcePath = paths.get(request.node_id) ?? [];
+    const destinationPath = paths.get(request.destination_node_id) ?? [];
+    const identityQuery = request.requester_kind === "user"
+      ? "SELECT email AS label FROM users WHERE id = $1"
+      : "SELECT agent_id AS label FROM agents WHERE id = $1";
+    const { rows: identities } = await db.query<{ label: string }>(identityQuery, [request.requester_id]);
     requests.push({
       ...request,
-      source_title: canSeeSource ? title(request.node_id) : null,
-      source_parent_title: canSeeLocation ? title(location) : null,
-      destination_title: canSeeDestination ? title(request.destination_node_id) : null,
+      node_id: sourcePath.length ? request.node_id : null,
+      destination_node_id: destinationPath.length ? request.destination_node_id : null,
+      requester_label: identities[0]?.label ?? null,
+      source_path: sourcePath,
+      source_title: sourcePath.at(-1) ?? null,
+      source_parent_title: sourcePath.at(-2) ?? null,
+      destination_title: destinationPath.at(-1) ?? null,
       can_cancel: canCancel && request.status === "pending",
-      can_decide: canDecide && request.status === "pending",
+      can_decide: canDecide && !canCancel && request.status === "pending",
     });
   }
   return { enabled: rows.length > 0, requests };

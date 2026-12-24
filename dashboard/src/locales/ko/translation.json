@@ -512,5 +512,40 @@
     "tab_settings": "설정",
     "settings_back": "← 설정",
     "tab_search": "시각적 검색"
+  },
+  "move_requests": {
+    "title": "이동 요청",
+    "ask": "이동 요청하기",
+    "choose": "목적지를 선택하세요. 승인되면 목적지의 접근 권한이 적용됩니다.",
+    "send": "요청 보내기",
+    "send_failed": "이동 요청을 보내지 못했습니다.",
+    "loading": "이동 요청 불러오는 중",
+    "retry": "요청을 불러오지 못했습니다. 다시 시도",
+    "empty": "이동 요청이 없습니다.",
+    "decision_failed": "이동 요청을 처리하지 못했습니다.",
+    "source_unavailable": "카드를 볼 수 없음",
+    "original": "원래 위치",
+    "destination_unavailable": "목적지를 볼 수 없음",
+    "route": "{{from}}에서 {{to}}(으)로",
+    "requester": "요청자 {{name}}",
+    "access_hint": "목적지의 접근 권한이 적용됩니다.",
+    "approve": "승인",
+    "reject": "거절",
+    "cancel": "요청 취소",
+    "status": {
+      "pending": "대기 중",
+      "approved": "승인됨",
+      "rejected": "거절됨",
+      "cancelled": "취소됨",
+      "closed": "종료됨"
+    },
+    "reasons": {
+      "destination_deleted": "목적지가 삭제되었습니다",
+      "source_deleted": "카드의 원래 위치가 삭제되었습니다",
+      "branch_changed": "요청한 가지가 변경되었습니다",
+      "destination_inside_branch": "목적지가 요청한 가지 안에 있습니다",
+      "creator_changed": "가지의 카드 생성자 조건이 더 이상 충족되지 않습니다",
+      "unknown": "요청이 종료되었습니다."
+    }
   }
 }

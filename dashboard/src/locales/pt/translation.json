@@ -307,5 +307,40 @@
     "password_save_failed": "Não foi possível salvar a senha. Tente novamente.",
     "password_same": "A nova senha é igual à atual. Digite uma senha diferente.",
     "password_session_lost": "A sessão foi encerrada. Recarregue a página e entre novamente."
+  },
+  "move_requests": {
+    "title": "Solicitações de movimentação",
+    "ask": "Solicitar movimentação",
+    "choose": "Escolha um destino. Após a aprovação, serão aplicadas as permissões do destino.",
+    "send": "Enviar solicitação",
+    "send_failed": "Não foi possível enviar a solicitação.",
+    "loading": "Carregando solicitações",
+    "retry": "Não foi possível carregar as solicitações. Tente novamente",
+    "empty": "Nenhuma solicitação de movimentação.",
+    "decision_failed": "Não foi possível atualizar a solicitação.",
+    "source_unavailable": "Cartão indisponível",
+    "original": "Local original",
+    "destination_unavailable": "Destino indisponível",
+    "route": "De {{from}} para {{to}}",
+    "requester": "Solicitado por {{name}}",
+    "access_hint": "Serão aplicadas as permissões do destino.",
+    "approve": "Aprovar",
+    "reject": "Rejeitar",
+    "cancel": "Cancelar solicitação",
+    "status": {
+      "pending": "Pendente",
+      "approved": "Aprovada",
+      "rejected": "Rejeitada",
+      "cancelled": "Cancelada",
+      "closed": "Encerrada"
+    },
+    "reasons": {
+      "destination_deleted": "O destino não existe mais",
+      "source_deleted": "O local original do cartão não existe mais",
+      "branch_changed": "O ramo solicitado mudou",
+      "destination_inside_branch": "O destino está dentro do ramo solicitado",
+      "creator_changed": "A regra de criação do ramo não é mais atendida",
+      "unknown": "A solicitação foi encerrada."
+    }
   }
 }

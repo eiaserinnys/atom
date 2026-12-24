@@ -2,6 +2,9 @@ import { request } from './request';
 
 interface MoveRequest {
   id: string;
+  node_id: string | null;
+  requester_label: string | null;
+  source_path: string[];
   source_title: string | null;
   source_parent_title: string | null;
   destination_title: string | null;

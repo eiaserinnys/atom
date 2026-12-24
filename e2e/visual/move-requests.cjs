@@ -32,6 +32,7 @@ let failFirstRequest = true;
         json = { authenticated: true, role: 'editor', id: 'fixture', email: 'editor@example.test', jevConfigured: false };
       } else if (pathname === '/tree') json = [source, destination];
       else if (pathname === '/tree/source/children') json = [card];
+      else if (pathname === '/tree/request-card') json = card;
       else if (pathname === '/tree/destination/children') json = [];
       else if (pathname === '/tree/outline') json = { nodes: [] };
       else if (pathname === '/events') return route.fulfill({ contentType: 'text/event-stream', body: '' });
@@ -47,8 +48,9 @@ let failFirstRequest = true;
         approved = true;
         json = { id: 'fixture-move', status: 'approved' };
       } else if (pathname === '/move-requests') {
-        json = { enabled: true, requests: submitted && !approved ? [{
-          id: 'fixture-move', source_title: card.card.title, source_parent_title: source.card.title,
+        json = { enabled: !approver, requests: submitted && !approved ? [{
+          id: 'fixture-move', node_id: card.id, requester_label: 'editor@example.test',
+          source_path: [source.card.title, card.card.title], source_title: card.card.title, source_parent_title: source.card.title,
           destination_title: destination.card.title, can_cancel: !approver, can_decide: approver,
           status: 'pending', reason: null,
         }] : [] };
@@ -90,7 +92,13 @@ let failFirstRequest = true;
     await page.reload();
     await page.getByRole('button', { name: 'Move requests' }).click();
     await page.getByRole('button', { name: 'Approve', exact: true }).waitFor();
+    await page.getByText('Requested by editor@example.test').waitFor();
+    const cardPath = page.getByRole('link', { name: 'Personal notes / Research notes' });
+    await cardPath.waitFor();
     await page.screenshot({ path: resolve(output, 'atom-approve-move.png') });
+    await cardPath.click();
+    await page.waitForURL('**/#request-card');
+    await page.getByRole('button', { name: 'Move requests' }).click();
     await page.setViewportSize({ width: 360, height: 800 });
     assert.equal(await page.getByRole('main').evaluate(el => el.scrollWidth <= el.clientWidth), true);
     await page.getByRole('button', { name: 'Approve', exact: true }).click();
@@ -101,6 +109,7 @@ let failFirstRequest = true;
       '',
       '- Ask dialog focuses Cancel, keeps Shift+Tab in the dialog, and restores focus to the card on Escape.',
       '- A refused submission displays an inline error. The selected destination stays selected and the request can be retried.',
+      '- The pending request opens the inbox with branch-scoped accounts disabled. The visible card path opens its card and the inbox can be reopened.',
       '- Both screens fit at 360px. Resizing the open request dialog preserves the selected destination.',
       '- Captures cover the full dashboard at 1280px. The dialog buttons align on one row. The approval row aligns the destination and access text beside the decision controls.',
       '- The browser used fixture API responses. PostgreSQL and SQLite behavior is checked in the integration suite.',
