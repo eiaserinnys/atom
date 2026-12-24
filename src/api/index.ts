@@ -17,7 +17,7 @@ import { createEmbeddingSync } from "../services/embeddings/sync.js";
 import { createNeighborService } from "../services/embeddings/neighbors.js";
 import { createOpenAIConfigRoutes } from "./routes/openai-config.js";
 import { inspectStartupConfig } from "./startup-config.js";
-import { isAuthBypassEnabled, resolveAuthMode } from "./auth-mode.js";
+import { isAuthBypassEnabled, passwordLoginEnabled } from "./auth-mode.js";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -60,7 +60,7 @@ if (isNaN(port)) {
 
 async function seedMigration(): Promise<void> {
   const db = getDb();
-  if (resolveAuthMode() === "password") await ensurePasswordAdminUser(db);
+  if (passwordLoginEnabled()) await ensurePasswordAdminUser(db);
 
   await seedAllowedAdmin(db, process.env["ALLOWED_EMAIL"], {
     info: (message) => console.log(message),

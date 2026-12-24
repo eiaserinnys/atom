@@ -96,6 +96,28 @@ export const configRoutes: FastifyPluginAsync = async (app) => {
     return reply.send(users);
   });
 
+  app.get('/api/config/oidc-links', async (req, reply) => {
+    if (!requireRole(req, reply, 'admin')) return;
+    const result = await getDb().query("SELECT issuer, subject, email FROM user_identities JOIN users ON users.id = user_id WHERE confirmed = FALSE ORDER BY email");
+    return reply.send(result.rows);
+  });
+
+  app.post('/api/config/oidc-links', async (req, reply) => {
+    if (!requireRole(req, reply, 'admin')) return;
+    const body = req.body as Record<string, unknown> | null;
+    const issuer = body?.['issuer'];
+    const subject = body?.['subject'];
+    const confirm = body?.['confirm'];
+    if (typeof issuer !== 'string' || typeof subject !== 'string' || typeof confirm !== 'boolean') {
+      return reply.code(400).send({ error: 'Invalid link decision' });
+    }
+    const result = await getDb().query(confirm
+      ? 'UPDATE user_identities SET confirmed = TRUE WHERE issuer = $1 AND subject = $2 AND confirmed = FALSE'
+      : 'DELETE FROM user_identities WHERE issuer = $1 AND subject = $2 AND confirmed = FALSE',
+    [issuer, subject]);
+    return result.rowCount ? reply.send({ ok: true }) : reply.code(404).send({ error: 'Pending link not found' });
+  });
+
   // POST /api/config/users — create user (admin only)
   app.post<{ Body: { email: string; display_name?: string; role: UserRole } }>(
     '/api/config/users',

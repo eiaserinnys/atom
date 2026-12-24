@@ -1,4 +1,4 @@
-import { getDashboardAdminPassword, resolveAuthMode } from "./auth-mode.js";
+import { getDashboardAdminPassword, oidcRequiredKeys, oidcEnabled, resolveAuthMode } from "./auth-mode.js";
 
 export type StartupEnvironment = Record<string, string | undefined>;
 
@@ -42,7 +42,8 @@ export function inspectStartupConfig(env: StartupEnvironment, source: StartupCon
       clientId: "SLACK_CLIENT_ID",
       required: ["SLACK_CLIENT_SECRET", "SLACK_CALLBACK_URL"],
     },
-  ].filter(({ clientId }) => Boolean(env[clientId]));
+    { clientId: "OIDC_CLIENT_ID", required: [...oidcRequiredKeys] },
+  ].filter(({ clientId }) => clientId === "OIDC_CLIENT_ID" ? oidcRequiredKeys.some(key => Boolean(env[key]?.trim())) : Boolean(env[clientId]));
 
   const hasOAuthProvider = providerRequirements.length > 0;
   const bypassConfigured = env["AUTH_BYPASS"] === "1";
@@ -75,7 +76,7 @@ export function inspectStartupConfig(env: StartupEnvironment, source: StartupCon
   if (hasOAuthProvider) {
     const required = [
       "JWT_SECRET",
-      "FRONTEND_URL",
+      ...(!oidcEnabled(env) || env["GOOGLE_CLIENT_ID"] || env["SLACK_CLIENT_ID"] ? ["FRONTEND_URL"] : []),
       ...providerRequirements.flatMap(({ required: providerRequired }) => providerRequired),
     ];
     const missing = required.filter((name) => !env[name]?.trim());
@@ -87,7 +88,7 @@ export function inspectStartupConfig(env: StartupEnvironment, source: StartupCon
   return {
     errors: failures.map(({ message }) => message),
     failures,
-    warning: mode === "oauth" && passwordConfigured
+    warning: mode === "oauth" && passwordConfigured && !oidcEnabled(env)
       ? "DASHBOARD_ADMIN_PASSWORD is ignored because an OAuth provider is configured."
       : undefined,
   };

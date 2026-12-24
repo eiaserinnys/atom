@@ -2,7 +2,7 @@ import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
 import fs from 'node:fs';
 import { parse } from 'dotenv';
 import { updateConfigEnvContent } from './config/env-file.js';
-import { getDashboardAdminPassword, resolveAuthMode } from './auth-mode.js';
+import { getDashboardAdminPassword, passwordLoginEnabled, resolveAuthMode } from './auth-mode.js';
 import { resolveEnvFilePath } from '../config/load-env.js';
 
 export const PASSWORD_MIN_LENGTH = 8;
@@ -47,8 +47,9 @@ export function currentSessionBinding(): string | undefined {
 }
 
 export function sessionBindingMatches(claim: unknown, service = false): boolean {
-  const expected = service ? serviceSessionBinding() : currentSessionBinding();
-  if (service && (!expected || resolveAuthMode() !== 'password')) return false;
+  const expected = service ? serviceSessionBinding() : passwordLoginEnabled() && claim !== undefined
+    ? passwordSessionBinding(getDashboardAdminPassword()!) : currentSessionBinding();
+  if (service && (!expected || !passwordLoginEnabled())) return false;
   if (expected === undefined) return true;
   if (typeof claim !== 'string') return false;
   const given = Buffer.from(claim);

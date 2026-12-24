@@ -9,6 +9,7 @@ interface AuthProviders {
   google: boolean;
   slack: boolean;
   password?: boolean;
+  oidc?: string;
 }
 
 export function LoginPage() {
@@ -67,6 +68,15 @@ export function LoginPage() {
             </a>
           )}
 
+          {providers?.oidc && (
+            <a href={`${BASE_URL}/api/auth/oidc`} className="flex items-center justify-center gap-2 px-5 py-2.5 bg-input border border-border text-foreground text-sm font-sans no-underline cursor-pointer transition-colors hover:bg-muted select-none">
+              {t("login.sign_in_oidc", { provider: providers.oidc, defaultValue: "Sign in with {{provider}}" })}
+            </a>
+          )}
+          {new URLSearchParams(window.location.search).get("auth_error") === "link_pending" && (
+            <p role="alert" className="text-sm text-foreground">{t("login.link_pending", { defaultValue: "Ask an Atom admin to confirm your sign-in link." })}</p>
+          )}
+
           {providers?.password === true && (
             <form onSubmit={handlePasswordLogin} className="flex flex-col gap-2 w-full">
               <label htmlFor="password-login" className="text-sm text-foreground">{t('login.password_label')}</label>
@@ -85,7 +95,7 @@ export function LoginPage() {
             </form>
           )}
 
-          {providers !== null && !providers.google && !providers.slack && !providers.password && (
+          {providers !== null && !providers.google && !providers.slack && !providers.password && !providers.oidc && (
             <p className="text-sm text-muted-foreground text-center [&:lang(ko)]:break-keep [overflow-wrap:anywhere]">
               {t('login.sign_in_error')}
             </p>

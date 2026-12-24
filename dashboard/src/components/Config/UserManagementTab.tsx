@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 import { describeApiError } from '../../api/apiError';
 import { useConfig } from '../../hooks/useConfig';
+import { configApi } from "../../api/client";
 import type { UserRole } from '../../api/client';
 import { ConfigActionButton, ConfigField, CONFIG_CONTROL_CLASS } from './ConfigFields';
 
@@ -14,6 +15,27 @@ const ROLES: UserRole[] = ['admin', 'editor', 'viewer'];
 export function UserManagementTab({ currentUserEmail }: Props) {
   const { t } = useTranslation();
   const { users, loading, loadUsers, addUser, updateUser } = useConfig();
+  const [links, setLinks] = useState<Awaited<ReturnType<typeof configApi.listOidcLinks>>>([]);
+  const [linkError, setLinkError] = useState("");
+  const [deciding, setDeciding] = useState(false);
+
+  useEffect(() => {
+    configApi.listOidcLinks().then(setLinks).catch(() => setLinkError("Could not load sign-in links."));
+  }, []);
+
+  async function decideLink(issuer: string, subject: string, confirm: boolean) {
+    setDeciding(true);
+    setLinkError("");
+    try {
+      await configApi.decideOidcLink({ issuer, subject, confirm });
+      setLinks(current => current.filter(link => link.issuer !== issuer || link.subject !== subject));
+    } catch {
+      setLinkError("Could not save the sign-in link decision.");
+    } finally {
+      setDeciding(false);
+    }
+  }
+
   const [newEmail, setNewEmail] = useState('');
   const [newDisplayName, setNewDisplayName] = useState('');
   const [newRole, setNewRole] = useState<UserRole>('editor');
@@ -122,6 +144,17 @@ export function UserManagementTab({ currentUserEmail }: Props) {
           <div className="text-muted-foreground text-sm">{t('users.no_users')}</div>
         )}
         <div className="flex flex-col gap-2">
+          {linkError && <p role="alert" className="text-sm">{linkError}</p>}
+          {links.map(link => (
+            <div key={JSON.stringify([link.issuer, link.subject])} className="flex flex-wrap items-center gap-2 border border-border p-3">
+              <div className="min-w-0 flex-1 break-all text-sm">
+                <div>{link.email} · Pending sign-in link</div>
+                <div>{link.issuer} · {link.subject}</div>
+              </div>
+              <ConfigActionButton disabled={deciding} onClick={() => void decideLink(link.issuer, link.subject, true)}>Confirm</ConfigActionButton>
+              <ConfigActionButton disabled={deciding} onClick={() => void decideLink(link.issuer, link.subject, false)}>Refuse</ConfigActionButton>
+            </div>
+          ))}
           {users.map((user) => {
             const isSelf = user.email === currentUserEmail;
             return (

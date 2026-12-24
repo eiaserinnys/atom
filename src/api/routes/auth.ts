@@ -22,11 +22,12 @@ import {
   consumeAuthorizationCode,
   extractAuthToken,
 } from './auth_helpers.js';
-import { isAuthBypassEnabled, resolveAuthMode } from '../auth-mode.js';
+import { isAuthBypassEnabled, oidcEnabled, passwordLoginEnabled } from '../auth-mode.js';
 import { verifyAccessToken } from '../access-token.js';
 import { currentSessionBinding, sessionBindingMatches } from '../admin-password.js';
 import type { AuthCallbackDeps } from './auth_callback_handlers.js';
 import { handleGoogleCallback, handleSlackCallback } from './auth_callback_handlers.js';
+import { registerOidcLogin } from './oidc_login.js';
 import { isJevConfigured } from '../../services/jev-search/config.js';
 
 export type AuthRoutesDeps = AuthCallbackDeps & {
@@ -125,6 +126,8 @@ export function createAuthRoutes(deps: AuthRoutesDeps = defaultAuthRoutesDeps): 
   return async (app) => {
     const jwtSecret = new TextEncoder().encode(process.env['JWT_SECRET']!);
     const frontendUrl = process.env['FRONTEND_URL'] ?? '';
+    const oidc = oidcEnabled();
+    if (oidc) registerOidcLogin(app, jwtSecret, frontendUrl);
 
     // ── Google OAuth ──────────────────────────────────────────────────────────
     const googleClientId = process.env['GOOGLE_CLIENT_ID'];
@@ -485,7 +488,12 @@ export function createAuthRoutes(deps: AuthRoutesDeps = defaultAuthRoutesDeps): 
 
     // GET /api/auth/providers — return available OAuth providers
     app.get('/api/auth/providers', async (_req, reply) => {
-      return reply.send(resolveAuthMode() === 'password'
+      if (oidc) return reply.send({
+        ...getProviderAvailability({ googleClientId, slackClientId }),
+        oidc: process.env['OIDC_NAME']?.trim() || 'OpenID Connect',
+        password: passwordLoginEnabled(),
+      });
+      return reply.send(passwordLoginEnabled()
         ? { google: false, slack: false, password: true }
         : getProviderAvailability({ googleClientId, slackClientId }));
     });

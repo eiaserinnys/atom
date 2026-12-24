@@ -8,6 +8,7 @@ const routeRules = {
     "GET /api/auth/.well-known/oauth-authorization-server",
     "GET /api/auth/providers", "GET /api/auth/status", "POST /api/auth/logout",
     "GET /api/auth/google", "GET /api/auth/google/callback",
+    "GET /api/auth/oidc", "GET /api/auth/oidc/callback",
     "GET /api/auth/slack", "GET /api/auth/slack/callback",
     "GET /api/auth/oauth/authorize", "POST /api/auth/oauth/register", "POST /api/auth/oauth/token",
     "POST /api/auth/password-login", "POST /api/auth/service-login",
@@ -17,6 +18,7 @@ const routeRules = {
   editor: ["GET /api/config/agents", "GET /api/config/db-info"],
   admin: [
     "GET /api/config/users", "POST /api/config/users", "PATCH /api/config/users/:id",
+    "GET /api/config/oidc-links", "POST /api/config/oidc-links",
     "POST /api/config/agents", "POST /api/config/agents/:id/reissue", "PATCH /api/config/agents/:id",
     "GET /api/config/env", "PUT /api/config/env", "POST /api/config/db-test",
     "POST /api/config/migrate-to-pg",

@@ -6,7 +6,7 @@ import {
   matchesServiceBearer, serviceBearer, serviceSessionBinding,
   UNSTORABLE_PASSWORD_MESSAGE, type PasswordSavePlan, matchesAdminPassword, passwordSessionBinding, planPasswordSave, saveAdminPassword, validateNewPassword,
 } from '../admin-password.js';
-import { resolveAuthMode } from '../auth-mode.js';
+import { passwordLoginEnabled } from '../auth-mode.js';
 import { verifyAccessToken } from '../access-token.js';
 import { createLoginRateLimiter } from '../login-rate-limit.js';
 import { closeUserEventConnections } from './events.js';
@@ -24,7 +24,7 @@ export function isHttpsRequest(req: FastifyRequest): boolean {
   return req.protocol === 'https';
 }
 
-async function passwordLoginEnabled(): Promise<boolean | undefined> {
+async function remotePasswordLoginEnabled(): Promise<boolean | undefined> {
   const url = process.env['SOULSTREAM_ORCH_URL']?.trim();
   if (!url) return true;
   const bearer = serviceBearer();
@@ -73,7 +73,7 @@ export function createPasswordLoginRoutes(
 ): FastifyPluginAsync {
   return async (app) => {
     async function login(req: FastifyRequest, reply: FastifyReply, service: boolean) {
-      if (resolveAuthMode() !== 'password') return reply.code(404).send({ error: 'Not Found' });
+      if (!passwordLoginEnabled()) return reply.code(404).send({ error: 'Not Found' });
       const limit = deps.limiter.check(req.ip);
       if (limit.blocked) {
         return reply.header('Retry-After', String(limit.retryAfterSec)).code(429).send({ error: 'Too many login attempts' });
@@ -86,7 +86,7 @@ export function createPasswordLoginRoutes(
         }
         session = { service: true };
       } else {
-        const enabled = await passwordLoginEnabled();
+        const enabled = await remotePasswordLoginEnabled();
         if (enabled === undefined) return reply.code(503).send({ error: 'Cannot verify password login status with Soulstream' });
         if (!enabled) return reply.code(403).send({ error: 'Password login is disabled in Soulstream' });
         const candidate = (req.body as { password?: unknown } | null)?.password;
@@ -107,7 +107,7 @@ export function createPasswordLoginRoutes(
     app.post('/api/auth/service-login', (req, reply) => login(req, reply, true));
 
     app.post('/api/auth/password', async (req, reply) => {
-      if (resolveAuthMode() !== 'password') return reply.code(404).send({ error: 'Not Found' });
+      if (!passwordLoginEnabled()) return reply.code(404).send({ error: 'Not Found' });
       const token = extractAuthToken(req);
       const payload = token ? await verifyAccessToken(token) : null;
       const user = payload ? await deps.findUserById(deps.getDb(), payload.id) : null;

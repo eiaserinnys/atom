@@ -6,7 +6,7 @@ export function getDashboardAdminPassword(env: NodeJS.ProcessEnv = process.env):
 
 /** undefined when no login method is configured; the server refuses to start in that case. */
 export function resolveAuthMode(env: NodeJS.ProcessEnv = process.env): AuthMode | undefined {
-  if (env['GOOGLE_CLIENT_ID'] || env['SLACK_CLIENT_ID']) return 'oauth';
+  if (env['GOOGLE_CLIENT_ID'] || env['SLACK_CLIENT_ID'] || oidcEnabled(env)) return 'oauth';
   if (getDashboardAdminPassword(env)) return 'password';
   if (env['AUTH_BYPASS'] === '1') return 'bypass';
   return undefined;
@@ -14,4 +14,14 @@ export function resolveAuthMode(env: NodeJS.ProcessEnv = process.env): AuthMode 
 
 export function isAuthBypassEnabled(): boolean {
   return resolveAuthMode() === 'bypass';
+}
+
+export const oidcRequiredKeys = ['OIDC_ISSUER', 'OIDC_CLIENT_ID', 'OIDC_CLIENT_SECRET', 'OIDC_CALLBACK_URL'] as const;
+
+export function oidcEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
+  return oidcRequiredKeys.every(key => Boolean(env[key]?.trim()));
+}
+
+export function passwordLoginEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
+  return Boolean(getDashboardAdminPassword(env)) && (oidcEnabled(env) || resolveAuthMode(env) === 'password');
 }
