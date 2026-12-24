@@ -40,7 +40,7 @@ describe.each(["postgres", "sqlite"] as const)("Atom history on %s", backend => 
         ));
         setDb(db);
         delete process.env.HISTORY_DAYS;
-        await createCard({ title: "History disabled", card_type: "knowledge" });
+        const hidden = await createCard({ title: "History disabled", card_type: "knowledge" });
         expect((await db.query("SELECT id FROM history_entries")).rows).toEqual([]);
         process.env.HISTORY_DAYS = "7";
         const admin = await ensurePasswordAdminUser(db);
@@ -68,16 +68,16 @@ describe.each(["postgres", "sqlite"] as const)("Atom history on %s", backend => 
           const headers = { cookie: "atom_auth=" + login.cookies.find(item => item.name === "atom_auth")!.value };
           const rest = (method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE", url: string, payload?: object) =>
             app.inject({ method, url, payload, headers });
-          const mcp = async (name: string, args: object) => {
+          const mcp = async (name: string, args: object, secret = keySecret, isError = false) => {
             const response = await app.inject({
               method: "POST", url: "/mcp",
-              headers: { "x-api-key": keySecret, accept: "application/json, text/event-stream" },
+              headers: { "x-api-key": secret, accept: "application/json, text/event-stream" },
               payload: { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } },
             });
             expect(response.statusCode).toBe(200);
             const event = response.body.split("\n").find(line => line.startsWith("data: "));
             const { result } = event ? JSON.parse(event.slice(6)) : response.json();
-            expect(result.isError).toBeFalsy();
+            expect(Boolean(result.isError)).toBe(isError);
             return result.content[0].text;
           };
 
@@ -188,6 +188,51 @@ describe.each(["postgres", "sqlite"] as const)("Atom history on %s", backend => 
           expect(csv).toHaveLength(2);
           expect(csv[1]).toBe(["occurred_at", "kind", "action", "result", "user_id", "user_name", "key_id", "key_name", "node_id"]
             .map(column => '"' + (list[0][column] ?? "") + '"').join(","));
+          const secondSearch = "/search?q=privateotherword&rootNodeId=" + root;
+          expect((await rest("GET", secondSearch)).statusCode).toBe(200);
+          expect((await rest("GET", secondSearch)).statusCode).toBe(200);
+          for (const card_id of [keyed.json().id, rootResponse.json().id]) {
+            for (let repeat = 0; repeat < 2; repeat++) {
+              expect((await rest("POST", "/tree/compile/contents", { card_ids: [card_id] })).statusCode).toBe(200);
+            }
+          }
+          const wholeSecret = "whole-tree-history-test";
+          await insertAgent(db, { agent_id: "whole-tree", secret_hash: await bcrypt.hash(wholeSecret, 4), scope: "write" });
+          const missing = "3521d6e8-9c8f-4599-9811-8fc026989580";
+          await mcp("get_node", { node_id: missing }, wholeSecret, true);
+          await mcp("update_card", { card_id: missing, title: "Missing" }, wholeSecret, true);
+          await mcp("get_node", { node_id: hidden.node_id }, keySecret, true);
+          await queue.flush();
+          expect((await db.query("SELECT action FROM history_entries WHERE kind = 'read' AND user_id = $1 ORDER BY action", [admin.id])).rows)
+            .toEqual([{ action: "GET /search" }, { action: "GET /search" },
+              { action: "POST /tree/compile/contents" }, { action: "POST /tree/compile/contents" }]);
+          expect((await db.query("SELECT action, node_id FROM history_entries WHERE kind = 'refused' AND action IN ('get_node', 'update_card')")).rows)
+            .toEqual([{ action: "get_node", node_id: hidden.node_id }]);
+          expect(JSON.stringify((await db.query("SELECT * FROM history_entries")).rows)).not.toContain("privateotherword");
+
+          const occurredAt = new Date(Date.now() - 86_400_000).toISOString();
+          for (let offset = 0; offset < 520; offset += 40) {
+            await insertHistory(db, Array.from({ length: Math.min(40, 520 - offset) }, (_, i) => ({
+              kind: "permission", action: "fixture_" + (offset + i), result: "ok", occurredAt,
+            })));
+          }
+          const first = (await rest("GET", "/api/config/history")).json();
+          expect(first.entries).toHaveLength(50);
+          expect(first.nextCursor).toEqual(expect.any(String));
+          const filter = "?kind=permission&from=" + occurredAt + "&to=" + occurredAt;
+          const actions: string[] = [];
+          let cursor: string | null = null;
+          do {
+            const page: { entries: Array<{ action: string }>; nextCursor: string | null } = (await rest("GET", "/api/config/history" + filter +
+              (cursor ? "&cursor=" + cursor : ""))).json();
+            expect(page.entries.length).toBeLessThanOrEqual(50);
+            actions.push(...page.entries.map((row: { action: string }) => row.action));
+            cursor = page.nextCursor;
+          } while (cursor);
+          expect(new Set(actions).size).toBe(520);
+          const exported = (await rest("GET", "/api/config/history.csv" + filter)).body.trim().split("\r\n").slice(1);
+          expect(exported.map(row => row.split(",")[2])).toEqual(actions.map(action => '"' + action + '"'));
+
           await db.query("UPDATE users SET role = 'viewer' WHERE id = $1", [admin.id]);
           expect((await rest("GET", "/api/config/history")).statusCode).toBe(403);
           expect((await rest("GET", "/api/config/history.csv")).statusCode).toBe(403);

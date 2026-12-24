@@ -1,5 +1,6 @@
 import { isUuid } from "../shared/uuid.js";
-import type { createHistoryQueue, HistoryEvent } from "../services/history/writer.js";
+import type { createHistoryQueue } from "../services/history/writer.js";
+import type { BranchCaller } from "../services/access/branch-access.js";
 import type { McpServer, RegisteredTool } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { CallToolRequestSchema } from "@modelcontextprotocol/sdk/types.js";
 import type { AgentScope } from "../shared/types.js";
@@ -69,7 +70,7 @@ export function explainDisabledWriteTools(
   server: McpServer,
   scope: AgentScope,
   history?: ReturnType<typeof createHistoryQueue>,
-  caller?: HistoryEvent["caller"],
+  caller?: BranchCaller,
 ): void {
   if (scope !== "read" && !history) return;
   const handlers = (server.server as unknown as { _requestHandlers: Map<string, ToolCallHandler> })._requestHandlers;
@@ -85,11 +86,12 @@ export function explainDisabledWriteTools(
       const node = args?.node_id ?? args?.root_node_id ?? args?.parent_node_id;
       const nodeId = isUuid(node) ? node : undefined;
       const refused = disabled || (result.isError && result.content?.some(item =>
-        /forbidden|permission denied|access denied|write access|not found/i.test(item.text ?? "")));
+        /forbidden|permission denied|access denied|write access/i.test(item.text ?? "") ||
+        (caller?.accessScope === "branches" && /not found/i.test(item.text ?? ""))));
       if (refused || (READ_ONLY_TOOL_NAMES.has(name) && !result.isError)) {
         history.enqueue({ caller, nodeId, action: name,
           cardId: isUuid(args?.card_id) ? args.card_id : undefined,
-          kind: refused ? "refused" : "read", result: refused ? "denied" : "ok" });
+          kind: refused ? "refused" : "read", result: refused ? "denied" : "ok" }, args);
       }
     }
     return result as never;

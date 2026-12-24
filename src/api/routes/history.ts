@@ -1,9 +1,17 @@
+import { Readable } from "node:stream";
 import type { FastifyPluginAsync } from "fastify";
 import { z } from "zod";
 import { getDb } from "../../db/client.js";
 import { requireRole } from "../config/policy.js";
 
+const PAGE_SIZE = 50;
+const EXPORT_BATCH_SIZE = 500;
+
+const cursorSchema = z.tuple([z.string().max(64).refine(value => Number.isFinite(Date.parse(value))), z.string().uuid()]);
+type Cursor = z.infer<typeof cursorSchema>;
+
 const filters = z.object({
+  cursor: z.string().max(256).optional(),
   subject: z.string().regex(/^(user|key):/).optional(),
   node: z.string().uuid().optional(),
   kind: z.enum(["change", "permission", "sign_in", "refused", "read"]).optional(),
@@ -32,7 +40,8 @@ export const historyRoutes: FastifyPluginAsync = async app => {
     app.get(path, async (req, reply) => {
       const parsed = filters.safeParse(req.query);
       if (!parsed.success) return reply.code(400).send({ error: "Invalid history filters" });
-      const { subject, node, kind, from, to } = parsed.data;
+      const { subject, node, kind, from, to, cursor } = parsed.data;
+      const db = getDb();
       const clauses: string[] = [];
       const values: string[] = [];
       const add = (column: string, operator: string, value: string) => {
@@ -47,22 +56,60 @@ export const historyRoutes: FastifyPluginAsync = async app => {
       }
       if (node) {
         clauses.push(`node_id IN (WITH RECURSIVE branch(id) AS (
-          SELECT CAST($${values.push(node)} AS ${getDb().dbType === "postgres" ? "uuid" : "text"})
+          SELECT CAST($${values.push(node)} AS ${db.dbType === "postgres" ? "uuid" : "text"})
           UNION SELECT t.id FROM tree_nodes t JOIN branch b ON t.parent_node_id = b.id
         ) SELECT id FROM branch)`);
       }
       if (kind) add("kind", "=", kind);
       if (from) add("occurred_at", ">=", new Date(from).toISOString());
       if (to) add("occurred_at", "<=", new Date(to).toISOString());
-      const where = clauses.length ? "WHERE " + clauses.join(" AND ") : "";
-      const { rows } = await getDb().query(
-        `SELECT id, ${columns.join(", ")} FROM history_entries ${where} ORDER BY occurred_at DESC, id DESC`, values,
-      );
-      if (!path.endsWith(".csv")) return { entries: rows };
-      const csv = [columns.join(","), ...rows.map(row => columns.map(column => csvCell(row[column])).join(","))];
+      async function fetchPage(after: Cursor | undefined, limit: number) {
+        const args = [...values];
+        const conditions = [...clauses];
+        if (after) {
+          conditions.push(`(occurred_at, id) < ($${args.push(after[0])}, $${args.push(after[1])})`);
+        }
+        const where = conditions.length ? "WHERE " + conditions.join(" AND ") : "";
+        const { rows } = await db.query(
+          `SELECT id, ${columns.join(", ")}, CAST(occurred_at AS TEXT) AS cursor_time
+           FROM history_entries ${where} ORDER BY occurred_at DESC, id DESC LIMIT ${limit}`, args,
+        );
+        return rows;
+      }
+
+      if (!path.endsWith(".csv")) {
+        let after: Cursor | undefined;
+        if (cursor) {
+          try {
+            after = cursorSchema.parse(JSON.parse(Buffer.from(cursor, "base64url").toString("utf8")));
+          } catch {
+            return reply.code(400).send({ error: "Invalid history cursor" });
+          }
+        }
+        const rows = await fetchPage(after, PAGE_SIZE + 1);
+        const page = rows.slice(0, PAGE_SIZE);
+        const last = page.at(-1);
+        const nextCursor = rows.length > PAGE_SIZE && last
+          ? Buffer.from(JSON.stringify([last.cursor_time, last.id])).toString("base64url")
+          : null;
+        return { entries: page.map(({ cursor_time: _cursorTime, ...entry }) => entry), nextCursor };
+      }
+
+      async function* csv() {
+        yield columns.join(",") + "\r\n";
+        let after: Cursor | undefined;
+        while (true) {
+          const rows = await fetchPage(after, EXPORT_BATCH_SIZE);
+          if (!rows.length) break;
+          yield rows.map(row => columns.map(column => csvCell(row[column])).join(",")).join("\r\n") + "\r\n";
+          if (rows.length < EXPORT_BATCH_SIZE) break;
+          const last = rows.at(-1)!;
+          after = [last.cursor_time, last.id];
+        }
+      }
       return reply.type("text/csv; charset=utf-8")
         .header("Content-Disposition", 'attachment; filename="atom-history.csv"')
-        .send(csv.join("\r\n") + "\r\n");
+        .send(Readable.from(csv()));
     });
   }
 };

@@ -32,6 +32,8 @@ export function HistoryTab() {
   const [from, setFrom] = useState('');
   const [to, setTo] = useState('');
   const [query, setQuery] = useState('');
+  const [cursor, setCursor] = useState<string | null>(null);
+  const [nextCursor, setNextCursor] = useState<string | null>(null);
   const [revision, setRevision] = useState(0);
   const [entries, setEntries] = useState<Entry[]>([]);
   const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading');
@@ -47,16 +49,20 @@ export function HistoryTab() {
 
   useEffect(() => {
     const controller = new AbortController();
-    request<{ entries: Entry[] }>(endpoint + query, { signal: controller.signal })
+    const params = new URLSearchParams(query);
+    if (cursor) params.set('cursor', cursor);
+    request<{ entries: Entry[]; nextCursor: string | null }>(endpoint + '?' + params, { signal: controller.signal })
       .then(data => {
-        setEntries(data.entries);
+        if (controller.signal.aborted) return;
+        setEntries(previous => cursor ? [...previous, ...data.entries] : data.entries);
+        setNextCursor(data.nextCursor);
         setStatus('ready');
       })
       .catch(() => {
         if (!controller.signal.aborted) setStatus('error');
       });
     return () => controller.abort();
-  }, [query, revision]);
+  }, [query, cursor, revision]);
 
   const people = new Map(subjects.people.map(person => [person.id, person.name]));
   const keys = new Map(subjects.keys.map(key => [key.id, key.name]));
@@ -75,6 +81,9 @@ export function HistoryTab() {
       if (from) params.set('from', new Date(from).toISOString());
       if (to) params.set('to', new Date(to).toISOString());
       setStatus('loading');
+      setCursor(null);
+      setNextCursor(null);
+      setEntries([]);
       setQuery(params.size ? '?' + params.toString() : '');
       setRevision(value => value + 1);
     }}>
@@ -119,14 +128,14 @@ export function HistoryTab() {
       </div>
       <div className="flex flex-wrap items-center gap-2 select-none">
         <ConfigActionButton submit>Apply filters</ConfigActionButton>
-        {status === 'ready' && <a className={CONFIG_CONTROL_CLASS} href={(import.meta.env.VITE_API_BASE_URL ?? '') + endpoint + '.csv' + query}>Export CSV</a>}
+        {(status === 'ready' || cursor) && <a className={CONFIG_CONTROL_CLASS} href={(import.meta.env.VITE_API_BASE_URL ?? '') + endpoint + '.csv' + query}>Export CSV</a>}
       </div>
     </form>
     <div aria-busy={status === 'loading'} className="space-y-2 border-t border-border pt-3">
-      {status === 'loading' && <p role="status" className="text-sm text-muted-foreground">Loading history…</p>}
-      {status === 'error' && <p role="alert" className="text-sm text-node-error">Could not load history. Apply filters to retry.</p>}
+      {status === 'loading' && !cursor && <p role="status" className="text-sm text-muted-foreground">Loading history…</p>}
+      {status === 'error' && !cursor && <p role="alert" className="text-sm text-node-error">Could not load history. Apply filters to retry.</p>}
       {status === 'ready' && !entries.length && <p className="text-sm text-muted-foreground">No matching history entries.</p>}
-      {status === 'ready' && entries.map(entry => <div key={entry.id} className="grid gap-1 border-b border-border py-2 text-sm sm:grid-cols-2">
+      {entries.map(entry => <div key={entry.id} className="grid gap-1 border-b border-border py-2 text-sm sm:grid-cols-2">
         <div className="min-w-0 break-words">
           <p>{entry.action}</p>
           <p className="text-muted-foreground">{kinds.find(([id]) => id === entry.kind)?.[1]} · {entry.result}</p>
@@ -137,6 +146,12 @@ export function HistoryTab() {
           {entry.node_id && <p className="text-muted-foreground">{entry.node_id}</p>}
         </div>
       </div>)}
+      {cursor && status === 'error' && <p role="alert" className="text-sm text-node-error">Could not load more history.</p>}
+      {nextCursor && <ConfigActionButton tone="secondary" disabled={status === 'loading'} onClick={() => {
+        setStatus('loading');
+        setCursor(nextCursor);
+        setRevision(value => value + 1);
+      }}>{cursor && status === 'loading' ? 'Loading more…' : 'Load more'}</ConfigActionButton>}
     </div>
   </div>;
 }

@@ -23,10 +23,25 @@ test('filters and exports Atom history in Settings', async ({ page, request }, i
   expect(created.status()).toBe(201);
   const { node_id } = await created.json();
 
+  const other = await request.post(api + "/api/cards", {
+    headers: { "x-api-key": key.secret },
+    data: { title: "Pagination fixture", card_type: "knowledge" },
+  });
+  expect(other.status()).toBe(201);
+  const { id } = await other.json();
+  for (let i = 0; i < 50; i++) {
+    const change = await request.patch(api + "/api/cards/" + id, {
+      headers: { "x-api-key": key.secret }, data: { title: "Pagination fixture " + i },
+    });
+    expect(change.status()).toBe(200);
+  }
+
   await page.goto('/');
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
   await page.getByRole('button', { name: 'History', exact: true }).click();
   const panel = page.getByRole('region', { name: 'History', exact: true });
+  await expect(panel.getByText(node_id, { exact: true })).toHaveCount(0);
+  await panel.getByRole("button", { name: "Load more" }).click();
   await expect(panel.getByText(node_id, { exact: true }).first()).toBeVisible();
   await panel.getByLabel('Person or key').selectOption('key:' + key.id);
   await panel.getByLabel('Kind').selectOption('change');
@@ -61,7 +76,7 @@ test('filters and exports Atom history in Settings', async ({ page, request }, i
   await page.reload();
   await page.getByRole('tab', { name: 'Settings', exact: true }).click();
   await page.getByRole('button', { name: 'History', exact: true }).click();
-  await expect(page.getByRole("paragraph").filter({ hasText: keyName })).toBeVisible();
+  await expect(page.getByRole("paragraph").filter({ hasText: keyName }).first()).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
   await screenshot('history-narrow.png');
 });

@@ -33,7 +33,7 @@ export function registerHistory(app: FastifyInstance, db: DatabaseAdapter) {
       kind, action: req.method + " " + action, result: denied ? "denied" : "ok",
       caller: req.mutationCaller, nodeId: isUuid(node) ? node : undefined,
       cardId: isUuid(card) ? card : undefined,
-    });
+    }, [params, query, body]);
   });
   app.addHook("onClose", async () => {
     await queue.close().catch(error => app.log.error(error, "History shutdown flush failed"));

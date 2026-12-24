@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import type { DatabaseAdapter, Queryable } from "../../db/adapter.js";
 import type { BranchCaller } from "../access/branch-access.js";
 
@@ -82,9 +82,14 @@ export function createHistoryQueue(db: DatabaseAdapter, days: number, onError: (
   const timer = setInterval(() => { void flush().catch(onError); }, 1000);
   timer.unref();
   return {
-    enqueue(event: HistoryEvent, now = Date.now()) {
+    enqueue(event: HistoryEvent, inputs?: unknown, now = Date.now()) {
       if (event.kind === "read") {
-        const key = JSON.stringify([event.caller?.subject, event.caller?.id, event.action, event.nodeId, event.cardId]);
+        const normalized = JSON.stringify(inputs ?? null, (_key, value) =>
+          value && typeof value === "object" && !Array.isArray(value)
+            ? Object.fromEntries(Object.keys(value).sort().map(key => [key, value[key]]))
+            : value);
+        const inputHash = createHash("sha256").update(normalized).digest("hex");
+        const key = JSON.stringify([event.caller?.subject, event.caller?.id, event.action, event.nodeId, event.cardId, inputHash]);
         const seen = reads.get(key);
         if (seen !== undefined && now - seen < READ_WINDOW_MS) return;
         reads.set(key, now);
