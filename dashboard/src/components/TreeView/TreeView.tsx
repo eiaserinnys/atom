@@ -310,7 +310,7 @@ export function TreeView({ selectedNodeId, onSelect, initialSelectedNodeId, sear
             <MoveCardModal
               nodeToMove={modal.node}
               requestMove={modal.requestMove}
-              error={modal.requestMove && askMutation.isError ? t('move_requests.send_failed') : undefined}
+              error={modal.requestMove && askMutation.isError ? describeApiError(askMutation.error, t) : undefined}
               onConfirm={(targetParentNodeId) => {
                 if (modal.requestMove) {
                   askMutation.mutate({ nodeId: modal.node.id, destinationId: targetParentNodeId }, { onSuccess: closeDialogToOpener });

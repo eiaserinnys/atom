@@ -5,6 +5,7 @@ import { createRoot } from 'react-dom/client';
 import { expect, test, vi } from 'vitest';
 import { decideMove, getMoveRequests } from '../api/moveRequests';
 import '../i18n';
+import { ApiError } from '../api/apiError';
 import { MoveRequestsPage } from './MoveRequestsPage';
 
 vi.mock('../api/moveRequests', async importOriginal => ({
@@ -23,8 +24,10 @@ test('an approver sees the requested location and can approve', async () => {
     destination_title: 'Team library', status: 'pending', reason: null,
     can_cancel: false, can_decide: true,
   };
-  vi.mocked(getMoveRequests).mockResolvedValueOnce({ enabled: true, requests: [move] })
+  const titleOnly = { ...move, id: 'title-only', node_id: null, source_title: 'Restricted source', source_path: [], source_parent_title: null };
+  vi.mocked(getMoveRequests).mockResolvedValueOnce({ enabled: true, requests: [move, titleOnly] })
     .mockResolvedValue({ enabled: true, requests: [] });
+  vi.mocked(decideMove).mockRejectedValueOnce(new ApiError(409, 'CONFLICT', 'The move request is already resolved'));
   vi.mocked(decideMove).mockResolvedValue({ ...move, status: 'approved' });
   const onOpenCard = vi.fn();
   try {
@@ -33,6 +36,8 @@ test('an approver sees the requested location and can approve', async () => {
     expect(container.textContent).toContain('From Personal to Team library');
     expect(container.textContent).toContain('Access will follow the destination.');
     expect(container.textContent).toContain('Requested by editor@example.test');
+    expect([...container.querySelectorAll('h2')].find(title => title.textContent === 'Restricted source')?.querySelector('a')).toBeNull();
+    expect(container.querySelectorAll('a')).toHaveLength(1);
     const link = container.querySelector('a');
     expect(link?.textContent).toBe('Personal / Research notes');
     act(() => link?.click());
@@ -41,6 +46,8 @@ test('an approver sees the requested location and can approve', async () => {
     expect(approve).toBeDefined();
     await act(async () => approve?.click());
     expect(decideMove).toHaveBeenCalledWith('move-id', 'approve');
+    await act(async () => new Promise(resolve => setTimeout(resolve, 0)));
+    expect(container.querySelector('[role=alert]')?.textContent).toBe('The move request is already resolved');
   } finally {
     act(() => root.unmount());
     queryClient.clear();

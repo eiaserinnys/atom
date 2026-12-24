@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { decideMove, getMoveRequests, moveRequestsKey } from '../api/moveRequests';
+import { describeApiError } from '../api/apiError';
 import { useTranslation } from 'react-i18next';
 import { PanelState } from '../components/PanelState';
 import { Spinner } from '../components/Spinner';
@@ -28,7 +29,7 @@ export function MoveRequestsPage({ onOpenCard }: { onOpenCard: (nodeId: string) 
       {moves.isPending && <PanelState><Spinner label={t('move_requests.loading')} /></PanelState>}
       {moves.isError && <button className="text-sm" onClick={() => void moves.refetch()}>{t('move_requests.retry')}</button>}
       {moves.data?.requests.length === 0 && <p className="text-sm text-muted-foreground mt-4">{t('move_requests.empty')}</p>}
-      {decision.isError && <p role="alert" className="text-sm mt-4">{t('move_requests.decision_failed')}</p>}
+      {decision.isError && <p role="alert" className="text-sm mt-4">{describeApiError(decision.error, t)}</p>}
       {decision.data?.reason && <p role="status" className="text-sm mt-4">{reasonLabel(decision.data.reason)}</p>}
       <ul className="divide-y divide-border">
         {moves.data?.requests.map(move => (
@@ -40,7 +41,7 @@ export function MoveRequestsPage({ onOpenCard }: { onOpenCard: (nodeId: string) 
                   event.preventDefault();
                   if (move.node_id) onOpenCard(move.node_id);
                 }}>{move.source_path.join(' / ')}</a>
-              ) : t('move_requests.source_unavailable')}</h2>
+              ) : move.source_title ?? t('move_requests.source_unavailable')}</h2>
               <p className="text-sm">{t('move_requests.route', {
                 from: move.source_parent_title ?? t('move_requests.original'),
                 to: move.destination_title ?? t('move_requests.destination_unavailable'),

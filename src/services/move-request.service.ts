@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { selectCardById } from "../db/queries/cards.js";
 import { getDb } from "../db/client.js";
 import { insertMoveRequest, resolveMoveRequest, selectMoveRequest, selectMoveRequests } from "../db/queries/move-requests.js";
 import { assertTreeParent, getNodeBreadcrumbs, moveNode, selectNodeById, TreeCycleError } from "../db/queries/tree.js";
@@ -174,9 +175,16 @@ export async function listMoveRequests(caller: BranchCaller) {
     const canDecide = caller.subject === "user" && caller.canWrite && destination !== null
       && await nodeAccessLevel(db, caller, destination.id) === "write";
     if (!canCancel && !canDecide) continue;
+    const canDecidePending = canDecide && !canCancel && request.status === "pending";
     const paths = await getNodeBreadcrumbs(visibleDb, [request.node_id, request.destination_node_id]);
     const sourcePath = paths.get(request.node_id) ?? [];
     const destinationPath = paths.get(request.destination_node_id) ?? [];
+    let sourceTitle = sourcePath.at(-1) ?? null;
+    if (sourceTitle === null && canDecidePending) {
+      // Approvers may identify the request by title without access to its source.
+      const source = await selectNodeById(db, request.node_id);
+      if (source) sourceTitle = (await selectCardById(db, source.card_id))?.title ?? null;
+    }
     const identityQuery = request.requester_kind === "user"
       ? "SELECT email AS label FROM users WHERE id = $1"
       : "SELECT agent_id AS label FROM agents WHERE id = $1";
@@ -187,11 +195,11 @@ export async function listMoveRequests(caller: BranchCaller) {
       destination_node_id: destinationPath.length ? request.destination_node_id : null,
       requester_label: identities[0]?.label ?? null,
       source_path: sourcePath,
-      source_title: sourcePath.at(-1) ?? null,
+      source_title: sourceTitle,
       source_parent_title: sourcePath.at(-2) ?? null,
       destination_title: destinationPath.at(-1) ?? null,
       can_cancel: canCancel && request.status === "pending",
-      can_decide: canDecide && !canCancel && request.status === "pending",
+      can_decide: canDecidePending,
     });
   }
   return { enabled: rows.length > 0, requests };

@@ -56,7 +56,7 @@ describe.each(["postgres", "sqlite"] as const)("move requests on %s", backend =>
       expect((await listMoveRequests(creator)).requests[0]).toMatchObject({ can_cancel: true, can_decide: false });
       expect((await listMoveRequests(approver)).requests[0]).toMatchObject({
         can_decide: true, requester_label: "creator@example.test", node_id: null,
-        source_title: null, source_parent_title: null, source_path: [],
+        source_title: "Requested branch", source_parent_title: null, source_path: [],
       });
       expect(await getNode(node, readDatabase(db, approver))).toBeNull();
       await grant(node, approver, "read");

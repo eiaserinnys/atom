@@ -62,8 +62,8 @@ let failFirstRequest = true;
     await page.goto(base);
     await page.getByText('Personal notes', { exact: true }).waitFor();
     const sourceRow = page.getByTestId('tree-node-source');
-    const toggle = sourceRow.locator('button').first();
-    if (await page.getByText('Research notes', { exact: true }).count() === 0) await toggle.click();
+    const toggle = sourceRow.locator('.lucide-chevron-right').first();
+    if (await toggle.count()) await toggle.click();
     await page.getByText('Research notes', { exact: true }).click({ button: 'right' });
     await page.getByText('Ask to move', { exact: true }).click();
     const dialog = page.getByRole('dialog', { name: 'Ask to move' });
@@ -79,15 +79,23 @@ let failFirstRequest = true;
     await dialog.getByRole('button', { name: 'Team library' }).click();
     await page.screenshot({ path: resolve(output, 'atom-ask-to-move.png') });
     await dialog.getByRole('button', { name: 'Send request' }).click();
-    await dialog.getByRole('alert').waitFor();
+    assert.equal(await dialog.getByRole('alert').textContent(), 'This card already has a pending move request');
+    assert.equal(await dialog.getByRole('button', { name: 'Send request' }).isEnabled(), true);
+    // The dashboard switches layouts across the breakpoint, so open the mobile dialog separately.
     await page.setViewportSize({ width: 360, height: 800 });
+    await page.reload();
+    await page.getByText('Personal notes', { exact: true }).waitFor();
+    if (await toggle.count()) await toggle.click();
+    await page.getByText('Research notes', { exact: true }).click({ button: 'right' });
+    await page.getByText('Ask to move', { exact: true }).click();
+    await dialog.getByRole('button', { name: 'Team library' }).click();
     assert.equal(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth), true);
     assert.equal(await dialog.getByRole('button', { name: 'Send request' }).isEnabled(), true);
-    await page.setViewportSize({ width: 1280, height: 800 });
     await dialog.getByRole('button', { name: 'Send request' }).click();
     await dialog.waitFor({ state: 'hidden' });
     assert.equal(submitted, true);
 
+    await page.setViewportSize({ width: 1280, height: 800 });
     approver = true;
     await page.reload();
     await page.getByRole('button', { name: 'Move requests' }).click();
@@ -110,7 +118,7 @@ let failFirstRequest = true;
       '- Ask dialog focuses Cancel, keeps Shift+Tab in the dialog, and restores focus to the card on Escape.',
       '- A refused submission displays an inline error. The selected destination stays selected and the request can be retried.',
       '- The pending request opens the inbox with branch-scoped accounts disabled. The visible card path opens its card and the inbox can be reopened.',
-      '- Both screens fit at 360px. Resizing the open request dialog preserves the selected destination.',
+      '- Both screens fit at 360px. The mobile request dialog allows destination selection and submission.',
       '- Captures cover the full dashboard at 1280px. The dialog buttons align on one row. The approval row aligns the destination and access text beside the decision controls.',
       '- The browser used fixture API responses. PostgreSQL and SQLite behavior is checked in the integration suite.',
       '',
