@@ -211,6 +211,7 @@ export function TreeView({ selectedNodeId, onSelect, initialSelectedNodeId, sear
                 <span>{t('tree.add_structure')}</span>
               </button>
               <button
+                disabled={!canCreateRoot}
                 onClick={() => setModal({ type: 'create-root', cardType: 'knowledge' })}
                 className="flex items-center gap-0.5 max-md:gap-1 px-1.5 py-1 max-md:px-2.5 max-md:py-1.5 min-h-[26px] max-md:min-h-[34px] text-[13px] text-muted-foreground enabled:hover:text-foreground enabled:hover:bg-muted disabled:opacity-40 disabled:cursor-not-allowed rounded-none transition-colors"
                 title={t('tree.create_root_knowledge')}

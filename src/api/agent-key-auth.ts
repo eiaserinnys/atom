@@ -115,7 +115,7 @@ export async function agentKeyPreHandler(req: FastifyRequest, reply: FastifyRepl
     req.jwtUser = toJwtUser(user, payload);
     req.agentScope = user.role === "admin" || user.role === "editor" ? "write" : "read";
     if ("access_scope" in user) {
-      req.mutationCaller = { subject: "user", id: user.id, accessScope: user.role === "admin" ? "all" : (user.access_scope ?? "all"), canWrite: req.agentScope === "write" };
+      req.mutationCaller = { subject: "user", id: user.id, accessScope: user.access_scope ?? "all", canWrite: req.agentScope === "write" };
     }
     if (req.mutationCaller?.accessScope === "branches") {
       req.branchCaller = req.mutationCaller;

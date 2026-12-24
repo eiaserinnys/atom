@@ -1,3 +1,4 @@
+import { readDatabase } from "./access/read-database.js";
 import type { BranchCaller } from "./access/branch-access.js";
 import { requireBranchWrite, requireCardHome, requireMoveWrite, requireNodeSettingsWrite, requireNodeWrite, requireVisibleParent } from "./access/write-access.js";
 import type { Queryable } from "../db/adapter.js";
@@ -422,10 +423,14 @@ export async function updateNodeProperties(
   // that flag rather than re-deriving it from `props` here, so adding a
   // new updatable column requires changes in exactly one place.
   const db = getDb();
-  const { node, updated } = await db.transaction(async (client) => {
+  const { node, updated, response } = await db.transaction(async (client) => {
     await lockTreeStructure(client);
     await requireNodeSettingsWrite(client, caller, nodeId);
-    return updateNodePropertiesQuery(client, nodeId, props);
+    const result = await updateNodePropertiesQuery(client, nodeId, props);
+    const response = caller?.accessScope === "branches" && result.node
+      ? await selectNodeById(readDatabase({ dbType: db.dbType, query: client.query.bind(client) }, caller), nodeId)
+      : result.node;
+    return { ...result, response };
   });
   if (node && updated) {
     eventBus.emit("atom:event", {
@@ -435,7 +440,7 @@ export async function updateNodeProperties(
       actor: null,
     });
   }
-  return node;
+  return response;
 }
 
 /**

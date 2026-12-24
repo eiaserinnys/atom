@@ -72,6 +72,11 @@ describe.each(["postgres", "sqlite"] as const)("branch writes on %s", (backend) 
             return { status: result.isError ? (/not found/i.test(result.content[0].text) ? 404 : 403) : 200, body: result.content[0].text };
           };
 
+          await db.query("UPDATE users SET role = 'admin' WHERE id = $1", [user.id]);
+          expect((await rest("GET", "/tree")).json()).toEqual([]);
+          expect((await rest("POST", "/cards", { title: "Forbidden at root", card_type: "knowledge" })).statusCode).toBe(403);
+          await db.query("UPDATE users SET role = 'editor' WHERE id = $1", [user.id]);
+
           for (const transport of ["REST", "MCP"] as const) {
             const run = async (
               method: Parameters<typeof rest>[0], url: string, tool: string, args: object, expected: number,
@@ -124,9 +129,14 @@ describe.each(["postgres", "sqlite"] as const)("branch writes on %s", (backend) 
             await run("POST", "/tree/symlink", "create_symlink", { card_id: hidden.card.id, parent_node_id: destination.node_id }, 404);
             await run("POST", "/tree/symlink", "create_symlink", { card_id: editable.card.id, parent_node_id: readable.node_id }, 403);
             await run("DELETE", `/tree/${link.id}`, "delete_node", { node_id: link.id }, 204);
+            const readOnlyLink = await createSymlink(editable.card.id, readable.node_id);
+            await run("DELETE", `/tree/${readOnlyLink.id}`, "delete_node", { node_id: readOnlyLink.id }, 403);
+            expect(await selectNodeById(db, readOnlyLink.id)).not.toBeNull();
+            await db.query("DELETE FROM tree_nodes WHERE id = $1", [readOnlyLink.id]);
 
             const reordered = { child_orders: [{ parent_node_id: destination.node_id, order: [editable.node_id] }] };
             await run("POST", "/batch", "batch_op", reordered, 200);
+            await run("POST", "/batch", "batch_op", { child_orders: [{ parent_node_id: root.node_id, order: [readable.node_id] }] }, 403);
             await run("POST", "/batch", "batch_op", { child_orders: [{ parent_node_id: null, order: [root.node_id] }] }, 403);
             await run("POST", "/batch", "batch_op", {
               updates: [{ card_id: editable.card.id, title: "Rolled back" }, { card_id: readable.card.id, title: "Denied" }],
@@ -141,6 +151,13 @@ describe.each(["postgres", "sqlite"] as const)("branch writes on %s", (backend) 
             const hiddenParent = await card(`${transport} hidden parent`);
             const visibleHome = await card(`${transport} visible branch`, destination.node_id);
             const hiddenLink = await createSymlink(visibleHome.card.id, hiddenParent.node_id);
+            await run("DELETE", `/tree/${hiddenLink.id}`, "delete_node", { node_id: hiddenLink.id }, 404);
+            expect(await selectNodeById(db, hiddenLink.id)).not.toBeNull();
+            const direct = await card(`${transport} writable under hidden parent`, hiddenParent.node_id);
+            await grant(direct.node_id, "write");
+            const updated = await run("PATCH", `/tree/${direct.node_id}`, "update_node", { node_id: direct.node_id, journal_limit: 2 }, 200);
+            expect(JSON.parse(updated)).toMatchObject({ parent_node_id: null, access_level: "write" });
+            expect(updated).not.toContain(hiddenParent.node_id);
             // Importers can retain historical placements underneath a link.
             const promoted = await card(`${transport} promoted`);
             await db.query("UPDATE tree_nodes SET parent_node_id = $1 WHERE id = $2", [hiddenLink.id, promoted.node_id]);
