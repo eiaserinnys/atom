@@ -16,7 +16,7 @@ import { cardNotFound, ConflictError, versionConflictMessage } from "../../servi
 import { uuidSchema } from "../uuid-schema.js";
 import { DRY_RUN_DESCRIPTION, deletionResultContent } from "./deletion-result.js";
 
-export function registerCardTools(server: McpServer, agentId: string, caller?: BranchCaller): void {
+export function registerCardTools(server: McpServer, agentId: string, caller?: BranchCaller, mutationCaller = caller): void {
   const readDb = () => readDatabase(getDb(), caller);
   // create_card
   server.tool(
@@ -46,7 +46,7 @@ export function registerCardTools(server: McpServer, agentId: string, caller?: B
         content_timestamp: args.content_timestamp ?? null,
         source_type: args.source_type ?? null,
         source_ref: args.source_ref ?? null,
-      });
+      }, mutationCaller);
       return {
         content: [{ type: "text", text: JSON.stringify({ ...card, node_id }) }],
       };
@@ -82,7 +82,7 @@ export function registerCardTools(server: McpServer, agentId: string, caller?: B
     },
     async (args) => {
       const { card_id, expected_version, ...input } = args;
-      const result = await updateCard(agentId, card_id, input, expected_version);
+      const result = await updateCard(agentId, card_id, input, expected_version, mutationCaller);
       if (!result) throw await cardNotFound(card_id);
       if (result.conflict) {
         throw new ConflictError(versionConflictMessage(card_id, expected_version, result.actualVersion));
@@ -101,7 +101,7 @@ export function registerCardTools(server: McpServer, agentId: string, caller?: B
     },
     async ({ card_id, dry_run }) => {
       const dryRun = dry_run === true;
-      const summary = dryRun ? await previewCardDeletion(card_id, readDb()) : await deleteCard(card_id);
+      const summary = dryRun ? await previewCardDeletion(card_id, getDb(), caller) : await deleteCard(card_id, mutationCaller);
       if (!summary) throw await cardNotFound(card_id, readDb());
       return deletionResultContent(summary, dryRun);
     }

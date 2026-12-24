@@ -201,6 +201,7 @@
     "empty": "移動先の構造カードがありません"
   },
   "delete_modal": {
+    "write_required": "ブランチ全体への書き込み権限が必要です。",
     "title_node": "このノードを削除",
     "title_link": "このリンクを削除",
     "body_node": "\"{{name}}\" とその配下がすべて削除されます。",

@@ -1,0 +1,54 @@
+import type { RouteOptions } from "fastify";
+
+// Each registration must name the policy enforced by its handler or auth hook.
+const routeRules = {
+  public: [
+    "GET /", "GET /*", "GET /api/version", "GET /api/health",
+    "GET /.well-known/oauth-authorization-server",
+    "GET /api/auth/.well-known/oauth-authorization-server",
+    "GET /api/auth/providers", "GET /api/auth/status", "POST /api/auth/logout",
+    "GET /api/auth/google", "GET /api/auth/google/callback",
+    "GET /api/auth/slack", "GET /api/auth/slack/callback",
+    "GET /api/auth/oauth/authorize", "POST /api/auth/oauth/register", "POST /api/auth/oauth/token",
+    "POST /api/auth/password-login", "POST /api/auth/service-login",
+    "OPTIONS *",
+  ],
+  account: ["POST /api/auth/password"],
+  editor: ["GET /api/config/agents", "GET /api/config/db-info"],
+  admin: [
+    "GET /api/config/users", "POST /api/config/users", "PATCH /api/config/users/:id",
+    "POST /api/config/agents", "POST /api/config/agents/:id/reissue", "PATCH /api/config/agents/:id",
+    "GET /api/config/env", "PUT /api/config/env", "POST /api/config/db-test",
+    "POST /api/config/migrate-to-pg",
+    "GET /api/config/openai", "PUT /api/config/openai/key", "DELETE /api/config/openai/key",
+    "GET /api/system/status", "POST /api/system/restart",
+  ],
+  testOnly: ["DELETE /test/reset"],
+  read: [
+    "GET /cards/:id", "GET /backlinks/:cardId", "GET /tree", "GET /tree/outline",
+    "POST /tree/compile/contents", "GET /tree/:nodeId", "GET /tree/:nodeId/children",
+    "GET /tree/:nodeId/compile", "POST /tree/:nodeId/compile",
+    "GET /tree/:nodeId/compile/sections", "POST /tree/:nodeId/compile/sections",
+    "GET /tree/:nodeId/compile/find", "GET /tree/:nodeId/delete-preview",
+    "GET /api/tree", "GET /api/tree/outline", "GET /api/tree/:nodeId/children", "GET /api/tree/:nodeId/compile",
+    "GET /events", "GET /search", "POST /search/evaluate", "POST /search/expand",
+    "GET /cards/:cardId/neighbors", "GET /api/cards/:cardId/neighbors",
+    "GET /api/unfurl/adapters",
+  ],
+  createAtParent: ["POST /cards", "POST /api/cards"],
+  writeAtHome: ["PUT /cards/:id", "PATCH /api/cards/:cardId", "PATCH /tree/:nodeId"],
+  deleteBranch: ["DELETE /cards/:id", "DELETE /tree/:nodeId"],
+  moveBranch: ["PUT /tree/:nodeId/move"],
+  linkAtParent: ["POST /tree/symlink"],
+  batch: ["POST /batch"],
+  dispatchMcp: ["POST /mcp"],
+} as const;
+
+const declared = new Set<string>(Object.values(routeRules).flat());
+
+export function assertRouteAccessRule({ method, url }: Pick<RouteOptions, "method" | "url">): void {
+  for (const verb of Array.isArray(method) ? method : [method]) {
+    const key = `${verb === "HEAD" ? "GET" : verb} ${url}`;
+    if (!declared.has(key)) throw new Error(`REST route is missing an access rule: ${verb} ${url}`);
+  }
+}

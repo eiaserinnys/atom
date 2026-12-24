@@ -1,3 +1,6 @@
+import { lockTreeStructure } from "../db/queries/tree-lock.js";
+import { branchAccessSql, type BranchCaller } from "./access/branch-access.js";
+import { requireBranchWrite, requireCardHome, requireNodeWrite } from "./access/write-access.js";
 import type { Queryable } from "../db/queryable.js";
 import type { TreeNode } from "../shared/types.js";
 import { selectCardById, deleteCardById } from "../db/queries/cards.js";
@@ -51,6 +54,7 @@ export interface DeletionSummary {
   deletedCardIds: string[];
   deletedNodeCount: number;
   deletedLinkCount: number;
+  writeBlocked?: boolean;
 }
 
 export interface TreeDeletionResult {
@@ -292,8 +296,12 @@ export async function planTreeDeletion(
  */
 export async function deleteTreeAndOrphanCards(
   db: Queryable,
-  target: TreeDeletionTarget
+  target: TreeDeletionTarget,
+  caller?: BranchCaller,
 ): Promise<TreeDeletionResult> {
+  await lockTreeStructure(db);
+  if ("nodeId" in target) await requireNodeWrite(db, caller, target.nodeId);
+  else await requireCardHome(db, caller, target.cardId, true);
   const plan = await planTreeDeletion(db, target);
   const notDeleted = (rootNode: TreeNode | null): TreeDeletionResult => ({
     deleted: false,
@@ -303,6 +311,7 @@ export async function deleteTreeAndOrphanCards(
     deletedLinkCount: 0,
   });
   if (!plan) return notDeleted(null);
+  await requireBranchWrite(db, caller, plan.nodeIds);
 
   const removedNodes = await deleteNodesById(db, plan.deleteRootNodeIds);
   const requestedCardId = "cardId" in target ? target.cardId : null;
@@ -327,4 +336,49 @@ export async function deleteTreeAndOrphanCards(
     deletedNodeCount: plan.nodeIds.length,
     deletedLinkCount: plan.deletedLinkCount,
   };
+}
+
+export async function previewTreeDeletion(
+  db: Queryable,
+  target: TreeDeletionTarget,
+  caller?: BranchCaller,
+): Promise<{ isCanonicalTarget: boolean; summary: DeletionSummary } | null> {
+  const plan = await planTreeDeletion(db, target);
+  if (!plan) return null;
+  if (caller?.accessScope !== "branches") {
+    return { isCanonicalTarget: plan.isCanonicalTarget, summary: summarizeDeletion(plan) };
+  }
+
+  const home = "cardId" in target
+    ? plan.deletedCards[0]?.nodeIds
+    : [target.nodeId];
+  if (!home?.length || plan.nodeIds.length === 0) return null;
+  const { ctes, values } = branchAccessSql(caller);
+  const ids = plan.nodeIds.map((_, index) => '$'+(values.length + index + 1)).join(", ");
+  const { rows } = await db.query<{ id: string; card_id: string }>(
+    `WITH RECURSIVE ${ctes}
+     SELECT p.id, n.card_id FROM readable_placements p JOIN tree_nodes n ON n.id = p.id
+     WHERE p.id IN (${ids})`,
+    [...values, ...plan.nodeIds],
+  );
+  const visible = new Set(rows.map((row) => row.id));
+  if (!home.some((id) => visible.has(id))) return null;
+  try {
+    if ("nodeId" in target) await requireNodeWrite(db, caller, target.nodeId);
+    else await requireCardHome(db, caller, target.cardId, true);
+    await requireBranchWrite(db, caller, plan.nodeIds);
+  } catch (error) {
+    if (!(error instanceof Error) || !("statusCode" in error) || error.statusCode !== 403) throw error;
+    const visibleCards = new Set(rows.map((row) => row.card_id));
+    return {
+      isCanonicalTarget: plan.isCanonicalTarget,
+      summary: {
+        deletedCardIds: plan.deletedCards.map((card) => card.cardId).filter((id) => visibleCards.has(id)),
+        deletedNodeCount: visible.size,
+        deletedLinkCount: plan.deleteRootNodeIds.filter((id) => visible.has(id) && !home.includes(id)).length,
+        writeBlocked: true,
+      },
+    };
+  }
+  return { isCanonicalTarget: plan.isCanonicalTarget, summary: summarizeDeletion(plan) };
 }

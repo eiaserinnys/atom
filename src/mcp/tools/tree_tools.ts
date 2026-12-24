@@ -19,7 +19,7 @@ import {
 import { uuidSchema } from "../uuid-schema.js";
 import { DRY_RUN_DESCRIPTION, deletionResultContent } from "./deletion-result.js";
 
-export function registerTreeTools(server: McpServer, scope: AgentScope = "write", caller?: BranchCaller): void {
+export function registerTreeTools(server: McpServer, scope: AgentScope = "write", caller?: BranchCaller, mutationCaller = caller): void {
   const readDb = () => readDatabase(getDb(), caller);
 
   // get_node
@@ -110,7 +110,7 @@ export function registerTreeTools(server: McpServer, scope: AgentScope = "write"
       position: z.number().int().nonnegative().optional().describe("Sort key among siblings (usually in steps of 100), not a 0-based index. Omit to append at the end. To choose a spot, use move_node with before/after."),
     },
     async ({ card_id, parent_node_id, position }) => {
-      const node = await createSymlink(card_id, parent_node_id ?? null, position);
+      const node = await createSymlink(card_id, parent_node_id ?? null, position, mutationCaller);
       return { content: [{ type: "text", text: JSON.stringify(node) }] };
     }
   );
@@ -149,7 +149,7 @@ export function registerTreeTools(server: McpServer, scope: AgentScope = "write"
           after,
           to,
           position,
-        });
+        }, mutationCaller);
         if (!moved) throw await nodeNotFound(node_id);
         const response = warnings.length > 0
           ? { ...moved, _warnings: warnings }
@@ -190,7 +190,7 @@ export function registerTreeTools(server: McpServer, scope: AgentScope = "write"
     async ({ node_id, journal_limit }) => {
       const props: { journal_limit?: number | null } = {};
       if (journal_limit !== undefined) props.journal_limit = journal_limit;
-      const node = await updateNodeProperties(node_id, props);
+      const node = await updateNodeProperties(node_id, props, mutationCaller);
       if (!node) throw await nodeNotFound(node_id);
       return { content: [{ type: "text", text: JSON.stringify(node) }] };
     }
@@ -206,7 +206,7 @@ export function registerTreeTools(server: McpServer, scope: AgentScope = "write"
     },
     async ({ node_id, dry_run }) => {
       const dryRun = dry_run === true;
-      const summary = dryRun ? await previewNodeDeletion(node_id, readDb()) : await deleteNode(node_id);
+      const summary = dryRun ? await previewNodeDeletion(node_id, getDb(), caller) : await deleteNode(node_id, mutationCaller);
       if (!summary) throw await nodeNotFound(node_id, "Node", readDb());
       return deletionResultContent(summary, dryRun);
     }

@@ -33,12 +33,15 @@ export function rowToCard(row: Record<string, unknown>): Card {
 export async function insertCard(
   db: Queryable,
   input: CreateCardInput,
-  agentId?: string
+  agentId?: string,
+  creator?: { subject: "user" | "key"; id: string },
 ): Promise<Card> {
   const id = crypto.randomUUID();
+  const creatorColumns = creator ? ", created_by_user_id, created_by_key_id" : "";
+  const creatorParameters = creator ? ", $12, $13" : "";
   const result = await db.query(
-    `INSERT INTO cards (id, card_type, title, content, tags, "references", content_timestamp, source_type, source_ref, created_by, updated_by)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+    `INSERT INTO cards (id, card_type, title, content, tags, "references", content_timestamp, source_type, source_ref, created_by, updated_by${creatorColumns})
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11${creatorParameters})
      RETURNING ${CARD_COLUMN_LIST}`,
     [
       id,
@@ -52,6 +55,7 @@ export async function insertCard(
       input.source_ref ?? null,
       agentId ?? null,
       agentId ?? null,
+      ...(creator ? [creator.subject === "user" ? creator.id : null, creator.subject === "key" ? creator.id : null] : []),
     ]
   );
   return rowToCard(result.rows[0]);

@@ -89,7 +89,7 @@ function AppInner() {
     <main className="flex-1 min-h-0 overflow-hidden">
       {isMobile ? <MobileLayout explorationState={explorationState} selectedNodeId={actualNodeId} onSelectNode={handleSelectNode} initialSelectedNodeId={initialSelectedNodeId} request={request} searchResults={searchResults} verdict={verdict} onSearchSelect={selectSearchNode} onSubmitSearch={submitSearch} onResults={handleSearchResults} revealRequest={revealRequest} onOpenInTree={openSearchNodeInTree} visualSearch={visualSearch} /> :
         <ThreePanelLayout onLayoutWidthsChange={setWidths}
-          left={<TreeView selectedNodeId={actualNodeId} onSelect={handleSelectNode} initialSelectedNodeId={initialSelectedNodeId} searchResults={searchResults} showLogout={auth.id !== BYPASS_USER_ID} revealRequest={revealRequest} />}
+          left={<TreeView canCreateRoot={auth.role !== 'viewer' && !auth.branchRestricted} selectedNodeId={actualNodeId} onSelect={handleSelectNode} initialSelectedNodeId={initialSelectedNodeId} searchResults={searchResults} showLogout={auth.id !== BYPASS_USER_ID} revealRequest={revealRequest} />}
           center={<CenterWorkspace explorationState={explorationState} nodeId={actualNodeId} mode={centerMode} onModeChange={setCenterMode} request={request} onSelectNode={selectSearchNode} onResults={handleSearchResults} onOpenInTree={openSearchNodeInTree} visualSearch={visualSearch} />}
           right={<CardDetail nodeId={actualNodeId} verdict={verdict} />} />}
     </main>

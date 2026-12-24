@@ -12,17 +12,18 @@ import { registerExpansionTools } from "./tools/expansion_tools.js";
 export interface RegisterAllToolsOptions {
   agentId: string;
   caller?: BranchCaller;
+  mutationCaller?: BranchCaller;
   scope?: AgentScope;
   neighbors: ExpansionToolDependencies["neighbors"];
 }
 
 export function registerAllTools(
   server: McpServer,
-  { agentId, scope, neighbors, caller }: RegisterAllToolsOptions
+  { agentId, scope, neighbors, caller, mutationCaller = caller }: RegisterAllToolsOptions
 ): void {
-  registerCardTools(server, agentId, caller);
-  registerTreeTools(server, scope, caller);
+  registerCardTools(server, agentId, caller, mutationCaller);
+  registerTreeTools(server, scope, caller, mutationCaller);
   registerSearchTools(server, {}, caller);
-  registerBatchTools(server, agentId);
+  registerBatchTools(server, agentId, mutationCaller);
   registerExpansionTools(server, { neighbors, evaluate: (input, signal) => runConfiguredJevEvaluation(input, signal, caller) }, caller);
 }

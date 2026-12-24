@@ -63,7 +63,7 @@ export function CompileView({ nodeId, headerTabs }: CompileViewProps) {
     setEditing({ cardId, title: card.title, content: card.content ?? '', version: card.version, sessionId: requestSequence });
   }, [resetEditMutation]);
   const sectionMap: SectionMap = useMemo(
-    () => new Map((sections ?? []).map(section => [section.node_id, { nodeId: section.node_id, cardId: section.card_id }])),
+    () => new Map((sections ?? []).filter(section => section.access_level !== 'read').map(section => [section.node_id, { nodeId: section.node_id, cardId: section.card_id }])),
     [sections]
   );
   const headingComponents = useEditableHeadingComponents(nodeId, sectionMap, openCardForEdit);

@@ -1,23 +1,8 @@
+import { registerRoutes } from "./register-routes.js";
 import Fastify from "fastify";
 import { fileURLToPath } from "url";
 import path from "path";
-import { cardRoutes } from "./routes/cards.js";
-import { treeRoutes } from "./routes/tree.js";
-import { searchRoutes } from "./routes/search.js";
-import { createSearchEvaluateRoutes } from "./routes/search-evaluate.js";
-import { createSearchExpandRoutes } from "./routes/search-expand.js";
 import { createQueryNeighborService } from "../services/embeddings/query-neighbors.js";
-import { mcpRoutes } from "./routes/mcp.js";
-import { authRoutes } from "./routes/auth.js";
-import { passwordLoginRoutes } from "./routes/password_login.js";
-import { createDashboardStaticRoutes } from "./static-dashboard.js";
-import { eventsRoutes } from "./routes/events.js";
-import { batchRoutes } from "./routes/batch.js";
-import { configRoutes } from "./routes/config.js";
-import { unfurlRoutes } from "./routes/unfurl.js";
-import { cardApiRoutes } from "./routes/card_api.js";
-import { systemRoutes } from "./routes/system.js";
-import { authMiddleware } from "./middleware/auth.js";
 import cookie from "@fastify/cookie";
 import cors from "@fastify/cors";
 import { createPageAccessCorsOptions } from "./page_access.js";
@@ -31,7 +16,6 @@ import { FlatEmbeddingIndex } from "../services/embeddings/flat-index.js";
 import { createEmbeddingSync } from "../services/embeddings/sync.js";
 import { createNeighborService } from "../services/embeddings/neighbors.js";
 import { createOpenAIConfigRoutes } from "./routes/openai-config.js";
-import { createNeighborsRoutes } from "./routes/neighbors.js";
 import { inspectStartupConfig } from "./startup-config.js";
 import { isAuthBypassEnabled, resolveAuthMode } from "./auth-mode.js";
 
@@ -57,34 +41,12 @@ const frontendUrl = process.env["FRONTEND_URL"];
 app.register(cors, createPageAccessCorsOptions(frontendUrl));
 app.register(cookie);
 
-// Version info — no auth required
-app.get('/api/version', async (_req, reply) => {
-  return reply.send({
-    commit: process.env['GIT_COMMIT_SHA'] || 'dev',
-    buildDate: process.env['BUILD_DATE'] || 'unknown',
-    uptime: Math.floor(process.uptime()),
-  });
+registerRoutes(app, {
+  neighborService,
+  queryNeighbors: createQueryNeighborService({ db, index: embeddingIndex }),
+  openAI: createOpenAIConfigRoutes({ db, sync: embeddingSync }),
+  dashboardDir: process.env["DASHBOARD_DIR"]?.trim(),
 });
-
-app.register(authRoutes);
-app.register(passwordLoginRoutes);
-app.addHook('preHandler', authMiddleware);
-app.register(cardRoutes);
-app.register(treeRoutes);
-app.register(searchRoutes);
-app.register(createSearchEvaluateRoutes());
-app.register(createSearchExpandRoutes(createQueryNeighborService({ db, index: embeddingIndex })));
-app.register(mcpRoutes, { neighborService });
-app.register(eventsRoutes);
-app.register(batchRoutes);
-app.register(configRoutes);
-app.register(unfurlRoutes);
-app.register(cardApiRoutes);
-app.register(systemRoutes);
-app.register(createOpenAIConfigRoutes({ db, sync: embeddingSync }));
-app.register(createNeighborsRoutes(neighborService));
-const dashboardDir = process.env["DASHBOARD_DIR"]?.trim();
-if (dashboardDir) app.register(createDashboardStaticRoutes(dashboardDir));
 app.addHook("onClose", async () => {
   await embeddingSync.stop();
   await neighborService.waitForLoad();

@@ -15,6 +15,7 @@ export function useDeletePreview(node: TreeNodeData | null): DeletePreviewState 
 
   if (node === null) return undefined;
   if (query.isError) return { status: 'error' };
+  if (query.data?.write_blocked) return { status: 'forbidden' };
   if (query.data) return {
     status: 'ready',
     deletedCardCount: query.data.deleted_card_count,

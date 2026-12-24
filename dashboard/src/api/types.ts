@@ -20,6 +20,9 @@ export interface Agent {
 }
 
 export interface TreeNodeData {
+  access_level?: "read" | "write";
+  placement_writable?: boolean;
+  move_allowed?: boolean;
   id: string;
   card_id: string;
   parent_node_id: string | null;
@@ -39,6 +42,7 @@ export interface DeletePreview {
   deleted_card_count: number;
   deleted_card_ids: string[];
   deleted_link_count: number;
+  write_blocked?: boolean;
 }
 
 export interface CardData {
@@ -116,6 +120,7 @@ export interface CompileOptions {
 }
 
 export interface CompileSection {
+  access_level?: "read" | "write";
   index: number;
   node_id: string;
   card_id: string;
@@ -147,6 +152,7 @@ export interface CompileFindResponse {
 }
 
 export interface AuthStatus {
+  branchRestricted?: boolean;
   authenticated: boolean;
   id?: string;
   email?: string;

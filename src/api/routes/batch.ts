@@ -9,7 +9,7 @@ export async function batchRoutes(app: FastifyInstance): Promise<void> {
   // POST /batch
   app.post("/batch", async (req, reply) => {
     const body = req.body as BatchOpInput;
-    const result = await executeBatchOp(body);
+    const result = await executeBatchOp(null, body, req.mutationCaller);
     return reply.code(200).send(result);
   });
 }

@@ -20,6 +20,9 @@ export interface Card {
 }
 
 export interface TreeNode {
+  access_level?: "read" | "write";
+  placement_writable?: boolean;
+  move_allowed?: boolean;
   id: string;
   card_id: string;
   parent_node_id: string | null;
@@ -314,6 +317,7 @@ export type AgentScope = 'read' | 'write';
 
 declare module 'fastify' {
   interface FastifyRequest {
+    mutationCaller?: import("../services/access/branch-access.js").BranchCaller;
     branchCaller?: import("../services/access/branch-access.js").BranchCaller;
     agentScope?: AgentScope;
     /** agent_id of the x-api-key that authenticated the request (unset for JWT and OAuth bearer requests). */

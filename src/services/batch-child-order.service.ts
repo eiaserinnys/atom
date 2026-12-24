@@ -1,3 +1,5 @@
+import type { BranchCaller } from "./access/branch-access.js";
+import { requireMoveWrite, requireNodeWrite, requireVisibleParent } from "./access/write-access.js";
 import { selectNodeById } from "../db/queries/tree.js";
 import type { Queryable } from "../db/queryable.js";
 import { rekeyEvenly } from "../shared/lexorank.js";
@@ -17,6 +19,7 @@ interface ProcessBatchChildOrdersContext {
   result: BatchOpResult;
   patches: AtomPatchEvent[];
   actor: string | null;
+  caller?: BranchCaller;
 }
 
 export async function processBatchChildOrders({
@@ -25,9 +28,10 @@ export async function processBatchChildOrders({
   result,
   patches,
   actor,
+  caller,
 }: ProcessBatchChildOrdersContext): Promise<void> {
   for (const childOrder of childOrders) {
-    await applyChildOrder(db, childOrder, result, patches, actor);
+    await applyChildOrder(db, childOrder, result, patches, actor, caller);
   }
 }
 
@@ -36,10 +40,17 @@ async function applyChildOrder(
   childOrder: BatchChildOrderItem,
   result: BatchOpResult,
   patches: AtomPatchEvent[],
-  actor: string | null
+  actor: string | null,
+  caller?: BranchCaller,
 ): Promise<void> {
+  await requireVisibleParent(db, caller, childOrder.parent_node_id);
+  for (const id of childOrder.order) await requireNodeWrite(db, caller, id);
   const oldNodes = await selectOrderedNodes(db, childOrder);
   const parentNodeId = await resolveWriteParentNodeId(db, childOrder.parent_node_id);
+  await requireNodeWrite(db, caller, parentNodeId);
+  for (const oldNode of oldNodes.values()) {
+    if (oldNode.parent_node_id !== parentNodeId) await requireMoveWrite(db, caller, oldNode, parentNodeId);
+  }
   const keys = rekeyEvenly(childOrder.order.length);
 
   for (let i = 0; i < childOrder.order.length; i++) {

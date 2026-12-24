@@ -41,6 +41,7 @@ interface TreeViewProps {
   searchResults?: MotionNode[];
   showLogout?: boolean;
   revealRequest?: number;
+  canCreateRoot?: boolean;
 }
 
 interface ContextMenuState {
@@ -49,7 +50,7 @@ interface ContextMenuState {
   node: TreeNodeData;
 }
 
-export function TreeView({ selectedNodeId, onSelect, initialSelectedNodeId, searchResults = [], showLogout = true, revealRequest }: TreeViewProps) {
+export function TreeView({ selectedNodeId, onSelect, initialSelectedNodeId, searchResults = [], showLogout = true, revealRequest, canCreateRoot = true }: TreeViewProps) {
   const { t } = useTranslation();
   const { data: roots, isLoading, error } = useQuery({
     queryKey: rootTreeQueryKey(),
@@ -145,7 +146,7 @@ export function TreeView({ selectedNodeId, onSelect, initialSelectedNodeId, sear
   // eslint-disable-next-line react-hooks/preserve-manual-memoization -- Keep the tree node context-menu handler stable across renders.
   const handleContextMenu = useCallback((x: number, y: number, node: TreeNodeData, row: HTMLElement) => {
     openerRowRef.current = row;
-    setContextMenu({ x, y, node });
+    if (buildContextMenuActionDescriptors(node).length > 0) setContextMenu({ x, y, node });
   }, []);
 
   useEffect(() => () => stopWaitingForMove.current(), []);
@@ -201,8 +202,9 @@ export function TreeView({ selectedNodeId, onSelect, initialSelectedNodeId, sear
           <div className="h-10 max-md:h-12 px-4 flex items-center border-b border-border bg-card shrink-0">
             <div className="flex items-center gap-1 -ml-1.5 max-md:-ml-2.5 min-w-0 overflow-hidden whitespace-nowrap">
               <button
+                disabled={!canCreateRoot}
                 onClick={() => setModal({ type: 'create-root', cardType: 'structure' })}
-                className="flex items-center gap-0.5 max-md:gap-1 px-1.5 py-1 max-md:px-2.5 max-md:py-1.5 min-h-[26px] max-md:min-h-[34px] text-[13px] text-muted-foreground hover:text-foreground hover:bg-muted rounded-none transition-colors"
+                className="flex items-center gap-0.5 max-md:gap-1 px-1.5 py-1 max-md:px-2.5 max-md:py-1.5 min-h-[26px] max-md:min-h-[34px] text-[13px] text-muted-foreground enabled:hover:text-foreground enabled:hover:bg-muted disabled:opacity-40 disabled:cursor-not-allowed rounded-none transition-colors"
                 title={t('tree.create_root_structure')}
               >
                 <Plus className="w-3 h-3" />
@@ -210,7 +212,7 @@ export function TreeView({ selectedNodeId, onSelect, initialSelectedNodeId, sear
               </button>
               <button
                 onClick={() => setModal({ type: 'create-root', cardType: 'knowledge' })}
-                className="flex items-center gap-0.5 max-md:gap-1 px-1.5 py-1 max-md:px-2.5 max-md:py-1.5 min-h-[26px] max-md:min-h-[34px] text-[13px] text-muted-foreground hover:text-foreground hover:bg-muted rounded-none transition-colors"
+                className="flex items-center gap-0.5 max-md:gap-1 px-1.5 py-1 max-md:px-2.5 max-md:py-1.5 min-h-[26px] max-md:min-h-[34px] text-[13px] text-muted-foreground enabled:hover:text-foreground enabled:hover:bg-muted disabled:opacity-40 disabled:cursor-not-allowed rounded-none transition-colors"
                 title={t('tree.create_root_knowledge')}
               >
                 <Plus className="w-3 h-3" />
@@ -227,9 +229,9 @@ export function TreeView({ selectedNodeId, onSelect, initialSelectedNodeId, sear
               <PanelState><p className="text-sm text-node-error">{t('common.error')}: {describeApiError(error, t)}</p></PanelState>
             ) : !roots || roots.length === 0 ? (
               <PanelState>
-                <ConfigActionButton onClick={() => setModal({ type: 'create-root', cardType: 'knowledge' })}>
+                {canCreateRoot && <ConfigActionButton onClick={() => setModal({ type: 'create-root', cardType: 'knowledge' })}>
                   <span className="inline-flex items-center gap-1.5"><Plus className="w-4 h-4" strokeWidth={1.75} aria-hidden="true" />{t('cardform.new_knowledge')}</span>
-                </ConfigActionButton>
+                </ConfigActionButton>}
               </PanelState>
             ) : (
               roots.map((root) => (

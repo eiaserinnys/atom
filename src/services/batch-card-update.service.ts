@@ -1,3 +1,5 @@
+import type { BranchCaller } from "./access/branch-access.js";
+import { preserveHiddenReferences, requireCardHome } from "./access/write-access.js";
 import { updateCardById } from "../db/queries/cards.js";
 import type { Queryable } from "../db/queryable.js";
 import {
@@ -18,6 +20,7 @@ interface ProcessBatchCardUpdatesContext {
   result: BatchOpResult;
   patches: AtomPatchEvent[];
   actor: string | null;
+  caller?: BranchCaller;
 }
 
 export async function processBatchCardUpdates({
@@ -26,9 +29,10 @@ export async function processBatchCardUpdates({
   result,
   patches,
   actor,
+  caller,
 }: ProcessBatchCardUpdatesContext): Promise<void> {
   for (const item of updates) {
-    await updateBatchCard(db, item, result, patches, actor);
+    await updateBatchCard(db, item, result, patches, actor, caller);
   }
 }
 
@@ -37,10 +41,13 @@ async function updateBatchCard(
   item: BatchUpdateItem,
   result: BatchOpResult,
   patches: AtomPatchEvent[],
-  actor: string | null
+  actor: string | null,
+  caller?: BranchCaller,
 ): Promise<void> {
   const { card_id: cardId, expected_version: expectedVersion, ...fields } = item;
   if (fields.title !== undefined) assertValidCardTitle(fields.title);
+  await requireCardHome(db, caller, cardId, true);
+  fields.references = await preserveHiddenReferences(db, caller, cardId, fields.references);
   const contentChanged = fields.content !== undefined;
   const updateResult = await updateCardById(
     db,

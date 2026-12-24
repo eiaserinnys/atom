@@ -35,6 +35,7 @@ export interface JournalOmission {
 }
 
 export interface CompileSection {
+  access_level?: "read" | "write";
   index: number;
   node_id: string;
   card_id: string;

@@ -28,6 +28,11 @@ function rowToNode(row: Record<string, unknown>): TreeNode {
     is_symlink: deserializeBoolean(row["is_symlink"]),
     created_at: row["created_at"] as string,
     journal_limit: (row["journal_limit"] as number | null) ?? null,
+    ...(row["access_level"] === "read" || row["access_level"] === "write" ? {
+      access_level: row["access_level"],
+      placement_writable: deserializeBoolean(row["placement_writable"]),
+      move_allowed: deserializeBoolean(row["move_allowed"]),
+    } : {}),
   };
 }
 
@@ -36,7 +41,8 @@ export async function insertNode(
   card_id: string,
   parent_node_id: string | null,
   position: number | undefined,
-  is_symlink: boolean = false
+  is_symlink: boolean = false,
+  authorizeRekey?: (ids: string[]) => Promise<void>,
 ): Promise<TreeNode> {
   // Negative position is rejected at posToKey (cycle A2 boundary
   // tightening — park territory removed). The explicit guard here
@@ -49,7 +55,7 @@ export async function insertNode(
   if (position !== undefined) {
     resolvedKey = posToKey(position);
   } else {
-    resolvedKey = await resolveAppendKey(db, parent_node_id);
+    resolvedKey = await resolveAppendKey(db, parent_node_id, authorizeRekey);
   }
 
   const id = crypto.randomUUID();
@@ -63,7 +69,8 @@ export async function insertNode(
 
 async function resolveAppendKey(
   db: Queryable,
-  parent_node_id: string | null
+  parent_node_id: string | null,
+  authorizeRekey?: (ids: string[]) => Promise<void>,
 ): Promise<string> {
   const maxResult = await db.query(
     `SELECT MAX(position) AS max_pos
@@ -85,12 +92,13 @@ async function resolveAppendKey(
     // Non-normal leaked keys are repaired by rekeying the whole sibling set.
   }
 
-  return rekeySiblingsForAppend(db, parent_node_id);
+  return rekeySiblingsForAppend(db, parent_node_id, authorizeRekey);
 }
 
 async function rekeySiblingsForAppend(
   db: Queryable,
-  parent_node_id: string | null
+  parent_node_id: string | null,
+  authorizeRekey?: (ids: string[]) => Promise<void>,
 ): Promise<string> {
   const siblings = await db.query(
     `SELECT id FROM tree_nodes
@@ -98,6 +106,7 @@ async function rekeySiblingsForAppend(
      ORDER BY position ASC, id ASC`,
     [parent_node_id]
   );
+  await authorizeRekey?.(siblings.rows.map((row) => row["id"] as string));
   const keys = rekeyEvenly(siblings.rows.length + 1);
 
   for (let i = 0; i < siblings.rows.length; i++) {
@@ -146,8 +155,7 @@ export async function selectChildrenWithCardRows(
   parent_node_id: string | null
 ): Promise<Array<{ node: TreeNode; card: Card }>> {
   const result = await db.query(
-    `SELECT tn.id, tn.card_id, tn.parent_node_id, tn.position, tn.is_symlink,
-            tn.created_at, tn.journal_limit, ${CARD_ALIASED_COLUMNS}
+    `SELECT tn.*, ${CARD_ALIASED_COLUMNS}
      FROM tree_nodes tn
      JOIN cards c ON c.id = tn.card_id
      WHERE tn.parent_node_id IS NOT DISTINCT FROM $1

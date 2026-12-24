@@ -1,3 +1,4 @@
+import type { BranchCaller } from "./access/branch-access.js";
 import { deleteTreeAndOrphanCards } from "./node-deletion.service.js";
 import { cardNotFound } from "./service-errors.js";
 import type { Queryable } from "../db/queryable.js";
@@ -13,6 +14,7 @@ interface ProcessBatchDeletesContext {
   result: BatchOpResult;
   patches: AtomPatchEvent[];
   actor: string | null;
+  caller?: BranchCaller;
 }
 
 export async function processBatchDeletes({
@@ -21,6 +23,7 @@ export async function processBatchDeletes({
   result,
   patches,
   actor,
+  caller,
 }: ProcessBatchDeletesContext): Promise<void> {
   const requestedIds = [...new Set(deletes.map((item) => item.card_id))];
   const deletedIds = new Set<string>();
@@ -28,7 +31,7 @@ export async function processBatchDeletes({
   for (const item of deletes) {
     if (deletedIds.has(item.card_id)) continue;
 
-    const deletion = await deleteTreeAndOrphanCards(db, { cardId: item.card_id });
+    const deletion = await deleteTreeAndOrphanCards(db, { cardId: item.card_id }, caller);
     if (!deletion.deleted) throw await cardNotFound(item.card_id, db);
 
     for (const card of deletion.deletedCards) {
