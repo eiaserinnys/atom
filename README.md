@@ -68,7 +68,7 @@ The server does not start without a login method, so run this once before the fi
   ```
 
 - **A password is already set.** The command asks whether to change it (the default is no). With `--password-stdin` on a pipe or a file it changes it without asking; on a terminal it asks as it does without the option.
-- **Google or Slack OAuth is configured without OpenID Connect** (`GOOGLE_CLIENT_ID` or `SLACK_CLIENT_ID`). The password is not used, so the command changes nothing and exits with `0`.
+- **Google or Slack OAuth is configured** (`GOOGLE_CLIENT_ID` or `SLACK_CLIENT_ID`). Even with OpenID Connect enabled, setup ignores the installation password, changes nothing, and exits with `0`.
 - **`AUTH_BYPASS=1` is set.** The server does not accept a password together with it, so the command stops and asks you to remove that line first.
 
 `.env.example` sets `API_PORT=4200` and leaves `DATABASE_URL` commented out, so the server uses SQLite at `./atom.db`. Set `SQLITE_PATH` to use a different file path.
