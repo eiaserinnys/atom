@@ -258,6 +258,13 @@ describe('npm run setup: when auth is already set', () => {
   it.each([
     ['in the env file', () => fs.writeFileSync(envFile, 'GOOGLE_CLIENT_ID=google-client\n')],
     ['in the environment', () => { process.env['SLACK_CLIENT_ID'] = 'slack-client'; }],
+    ['alongside OIDC', () => fs.writeFileSync(envFile, [
+      'SLACK_CLIENT_ID=slack-client',
+      'OIDC_ISSUER=https://issuer.example',
+      'OIDC_CLIENT_ID=atom',
+      'OIDC_CLIENT_SECRET=fixture',
+      'OIDC_CALLBACK_URL=https://atom.example/api/auth/oidc/callback',
+    ].join('\n'))],
   ])('changes nothing and exits 0 when an OAuth provider is configured %s', async (_where, configure) => {
     configure();
     const before = fs.existsSync(envFile) ? fs.readFileSync(envFile, 'utf8') : undefined;

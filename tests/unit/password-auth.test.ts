@@ -83,6 +83,30 @@ describe('authentication mode and startup configuration', () => {
   });
 });
 
+describe('OIDC with Google or Slack', () => {
+  it.each(['GOOGLE', 'SLACK'])('disables password login and warns with %s', async provider => {
+    Object.assign(process.env, {
+      [provider + '_CLIENT_ID']: 'client',
+      [provider + '_CLIENT_SECRET']: 'secret',
+      [provider + '_CALLBACK_URL']: 'https://atom.example/callback',
+      OIDC_ISSUER: 'https://issuer.example',
+      OIDC_CLIENT_ID: 'atom',
+      OIDC_CLIENT_SECRET: 'fixture',
+      OIDC_CALLBACK_URL: 'https://atom.example/api/auth/oidc/callback',
+      DASHBOARD_ADMIN_PASSWORD: 'password',
+      FRONTEND_URL: 'https://atom.example',
+    });
+    app = await makeApp();
+    expect((await app.inject('/api/auth/providers')).json())
+      .toMatchObject({ oidc: 'OpenID Connect', password: false });
+    const login = await app.inject({
+      method: 'POST', url: '/api/auth/password-login', payload: { password: 'password' },
+    });
+    expect(login.statusCode).toBe(404);
+    expect(inspectStartupConfig(process.env, source).warning).toContain('DASHBOARD_ADMIN_PASSWORD is ignored');
+  });
+});
+
 describe('OAuth provider combinations remain unchanged', () => {
   it.each([
     [true, false, false], [true, false, true],

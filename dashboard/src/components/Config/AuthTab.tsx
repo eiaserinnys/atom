@@ -7,13 +7,14 @@ import { AdminPasswordSection } from './AdminPasswordSection';
 import { ConfigField } from './ConfigFields';
 
 const ENV_KEYS = {
+  oidc: ["OIDC_ISSUER", "OIDC_CLIENT_ID", "OIDC_CLIENT_SECRET", "OIDC_CALLBACK_URL", "OIDC_NAME", "OIDC_ADMIN_CLAIM"] as const,
   google: ['GOOGLE_CLIENT_ID', 'GOOGLE_CLIENT_SECRET', 'GOOGLE_CALLBACK_URL'] as const,
   slack: ['SLACK_CLIENT_ID', 'SLACK_CLIENT_SECRET', 'SLACK_CALLBACK_URL', 'SLACK_ALLOWED_TEAM_ID'] as const,
   admin: ['ALLOWED_EMAIL'] as const,
 };
 
-const SENSITIVE = new Set(['GOOGLE_CLIENT_SECRET', 'SLACK_CLIENT_SECRET']);
-const AUTH_ENV_KEYS = [...ENV_KEYS.google, ...ENV_KEYS.slack, ...ENV_KEYS.admin];
+const SENSITIVE = new Set(['OIDC_CLIENT_SECRET', 'GOOGLE_CLIENT_SECRET', 'SLACK_CLIENT_SECRET']);
+const AUTH_ENV_KEYS = [...ENV_KEYS.oidc, ...ENV_KEYS.google, ...ENV_KEYS.slack, ...ENV_KEYS.admin];
 
 function changedKeys(values: Record<string, string>, initialValues: Record<string, string>): string[] {
   return AUTH_ENV_KEYS.filter((key) => (values[key] ?? '') !== (initialValues[key] ?? ''));
@@ -134,6 +135,15 @@ export function AuthTab({ onFooterChange }: Props) {
 
       <section>
         {renderField('ALLOWED_EMAIL', t('auth.allowed_email'))}
+      </section>
+      <section>
+        <h3 className="mb-3 text-sm font-semibold text-foreground">OpenID Connect</h3>
+        {renderField("OIDC_ISSUER", "Issuer URL")}
+        {renderField("OIDC_CLIENT_ID", t("auth.client_id"))}
+        {renderField("OIDC_CLIENT_SECRET", t("auth.client_secret"))}
+        {renderField("OIDC_CALLBACK_URL", t("auth.callback_url"))}
+        {renderField("OIDC_NAME", "Sign-in button name")}
+        {renderField("OIDC_ADMIN_CLAIM", "Admin claim")}
       </section>
     </div>
   );

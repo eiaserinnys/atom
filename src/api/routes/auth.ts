@@ -22,11 +22,12 @@ import {
   consumeAuthorizationCode,
   extractAuthToken,
 } from './auth_helpers.js';
-import { isAuthBypassEnabled, resolveAuthMode } from '../auth-mode.js';
+import { getDashboardAdminPassword, isAuthBypassEnabled, oidcEnabled, passwordLoginEnabled } from '../auth-mode.js';
 import { verifyAccessToken } from '../access-token.js';
-import { currentSessionBinding, sessionBindingMatches } from '../admin-password.js';
+import { currentSessionBinding, passwordSessionBinding, sessionBindingMatches } from '../admin-password.js';
 import type { AuthCallbackDeps } from './auth_callback_handlers.js';
 import { handleGoogleCallback, handleSlackCallback } from './auth_callback_handlers.js';
+import { registerOidcLogin } from './oidc_login.js';
 import { isJevConfigured } from '../../services/jev-search/config.js';
 
 export type AuthRoutesDeps = AuthCallbackDeps & {
@@ -69,19 +70,18 @@ function oauthErrorRedirect(redirectUri: string, error: string, state: string): 
   return `${redirectUri}?error=${encodeURIComponent(error)}&state=${encodeURIComponent(state)}`;
 }
 
-function sessionBindingClaim(): { pwf?: string } {
-  const pwf = currentSessionBinding();
+function sessionBindingClaim(pwf: string | undefined): { pwf?: string } {
   return pwf === undefined ? {} : { pwf };
 }
 
-function buildOAuthAccessToken(user: Pick<User, 'id' | 'email' | 'display_name' | 'role'>, jwtSecret: Uint8Array) {
+function buildOAuthAccessToken(user: Pick<User, 'id' | 'email' | 'display_name' | 'role'>, jwtSecret: Uint8Array, pwf: string | undefined) {
   return new SignJWT({
     id: user.id,
     email: user.email,
     name: user.display_name,
     role: user.role,
     typ: 'access',
-    ...sessionBindingClaim(),
+    ...sessionBindingClaim(pwf),
   })
     .setProtectedHeader({ alg: 'HS256' })
     .setIssuedAt()
@@ -89,23 +89,25 @@ function buildOAuthAccessToken(user: Pick<User, 'id' | 'email' | 'display_name' 
     .sign(jwtSecret);
 }
 
-function buildOAuthRefreshToken(userId: string, clientId: string, jwtSecret: Uint8Array) {
-  return new SignJWT({ sub: userId, client_id: clientId, typ: 'atom_oauth_refresh', ...sessionBindingClaim() })
+function buildOAuthRefreshToken(userId: string, clientId: string, jwtSecret: Uint8Array, pwf: string | undefined) {
+  return new SignJWT({ sub: userId, client_id: clientId, typ: 'atom_oauth_refresh', ...sessionBindingClaim(pwf) })
     .setProtectedHeader({ alg: 'HS256' })
     .setIssuedAt()
     .setExpirationTime('30d')
     .sign(jwtSecret);
 }
 
-async function getAuthorizationUser(req: FastifyRequest, deps: AuthRoutesDeps): Promise<User | null> {
+async function getAuthorizationUser(req: FastifyRequest, deps: AuthRoutesDeps): Promise<{ user: User; pwf?: string } | null> {
   if (isAuthBypassEnabled()) {
     return {
-      id: 'bypass',
-      email: 'bypass@local',
-      display_name: 'Bypass Admin',
-      role: 'admin',
-      is_active: true,
-      created_at: '',
+      user: {
+        id: 'bypass',
+        email: 'bypass@local',
+        display_name: 'Bypass Admin',
+        role: 'admin',
+        is_active: true,
+        created_at: '',
+      },
     };
   }
 
@@ -115,7 +117,11 @@ async function getAuthorizationUser(req: FastifyRequest, deps: AuthRoutesDeps): 
     const payload = await verifyAccessToken(token);
     if (!payload) return null;
     const user = await deps.findUserById(deps.getDb(), payload.id);
-    return user?.is_active ? user : null;
+    if (!user?.is_active) return null;
+    const pwf = payload['service'] === true
+      ? passwordSessionBinding(getDashboardAdminPassword()!)
+      : typeof payload['pwf'] === 'string' ? payload['pwf'] : undefined;
+    return { user, pwf };
   } catch {
     return null;
   }
@@ -125,6 +131,8 @@ export function createAuthRoutes(deps: AuthRoutesDeps = defaultAuthRoutesDeps): 
   return async (app) => {
     const jwtSecret = new TextEncoder().encode(process.env['JWT_SECRET']!);
     const frontendUrl = process.env['FRONTEND_URL'] ?? '';
+    const oidc = oidcEnabled();
+    if (oidc) registerOidcLogin(app, jwtSecret, frontendUrl);
 
     // ── Google OAuth ──────────────────────────────────────────────────────────
     const googleClientId = process.env['GOOGLE_CLIENT_ID'];
@@ -228,16 +236,16 @@ export function createAuthRoutes(deps: AuthRoutesDeps = defaultAuthRoutesDeps): 
           return reply.redirect(oauthErrorRedirect(redirectUri, 'invalid_request', state));
         }
 
-        const user = await getAuthorizationUser(req, deps);
-        if (user) {
+        const authorized = await getAuthorizationUser(req, deps);
+        if (authorized) {
           const code = await issueAuthorizationCode({
-            userId: user.id,
+            userId: authorized.user.id,
             clientId,
             redirectUri,
             codeChallenge,
             scope,
             jwtSecret,
-            sessionBinding: currentSessionBinding(),
+            sessionBinding: authorized.pwf ?? currentSessionBinding(),
           });
           return reply.redirect(`${redirectUri}?code=${encodeURIComponent(code)}&state=${encodeURIComponent(state)}`);
         }
@@ -283,6 +291,7 @@ export function createAuthRoutes(deps: AuthRoutesDeps = defaultAuthRoutesDeps): 
       }
 
       let user: User | null = null;
+      let pwf: string | undefined;
       if (grantType === 'authorization_code') {
         const code = singleString(body?.['code']);
         const redirectUri = singleString(body?.['redirect_uri']);
@@ -305,6 +314,7 @@ export function createAuthRoutes(deps: AuthRoutesDeps = defaultAuthRoutesDeps): 
           return reply.code(400).send({ error: 'invalid_grant' });
         }
 
+        pwf = typeof codePayload['pwf'] === 'string' ? codePayload['pwf'] : undefined;
         const userId = codePayload['sub'];
         if (userId === 'bypass' && isAuthBypassEnabled()) {
           user = {
@@ -333,6 +343,7 @@ export function createAuthRoutes(deps: AuthRoutesDeps = defaultAuthRoutesDeps): 
         } catch {
           return reply.code(400).send({ error: 'invalid_grant' });
         }
+        pwf = typeof refreshPayload['pwf'] === 'string' ? refreshPayload['pwf'] : undefined;
         const userId = refreshPayload['sub'];
         if (userId === 'bypass' && isAuthBypassEnabled()) {
           user = {
@@ -350,8 +361,8 @@ export function createAuthRoutes(deps: AuthRoutesDeps = defaultAuthRoutesDeps): 
         if (!user) return reply.code(400).send({ error: 'invalid_grant' });
       }
 
-      const accessToken = await buildOAuthAccessToken(user, jwtSecret);
-      const refreshToken = await buildOAuthRefreshToken(user.id, clientId, jwtSecret);
+      const accessToken = await buildOAuthAccessToken(user, jwtSecret, pwf);
+      const refreshToken = await buildOAuthRefreshToken(user.id, clientId, jwtSecret, pwf);
       return reply.send({ access_token: accessToken, token_type: 'Bearer', expires_in: 3600, refresh_token: refreshToken });
     });
 
@@ -485,7 +496,12 @@ export function createAuthRoutes(deps: AuthRoutesDeps = defaultAuthRoutesDeps): 
 
     // GET /api/auth/providers — return available OAuth providers
     app.get('/api/auth/providers', async (_req, reply) => {
-      return reply.send(resolveAuthMode() === 'password'
+      if (oidc) return reply.send({
+        ...getProviderAvailability({ googleClientId, slackClientId }),
+        oidc: process.env['OIDC_NAME']?.trim() || 'OpenID Connect',
+        password: passwordLoginEnabled(),
+      });
+      return reply.send(passwordLoginEnabled()
         ? { google: false, slack: false, password: true }
         : getProviderAvailability({ googleClientId, slackClientId }));
     });

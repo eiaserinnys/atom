@@ -3,6 +3,13 @@ import type { Agent, AgentScope, User, UserRole } from './types';
 import type { OpenAIConfigResponse } from '../../../src/shared/embeddings';
 
 export const configApi = {
+  listOidcLinks(): Promise<Array<{ issuer: string; subject: string; email: string }>> {
+    return request("/api/config/oidc-links");
+  },
+
+  decideOidcLink(body: { issuer: string; subject: string; confirm: boolean }): Promise<{ ok: boolean }> {
+    return request("/api/config/oidc-links", { method: "POST", body: JSON.stringify(body) });
+  },
   listUsers(): Promise<User[]> {
     return request('/api/config/users');
   },

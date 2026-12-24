@@ -129,3 +129,62 @@ export async function lockActiveAdminChanges(
     await tx.query('SELECT pg_advisory_xact_lock(725002)');
   }
 }
+
+export async function findUserByConfirmedIdentity(
+  db: Queryable, issuer: string, subject: string,
+): Promise<User | null> {
+  const result = await db.query(
+    `SELECT users.* FROM users JOIN user_identities ON users.id = user_identities.user_id
+     WHERE issuer = $1 AND subject = $2 AND confirmed = TRUE`,
+    [issuer, subject],
+  );
+  const row = result.rows[0];
+  return row ? { ...rowToUser(row), access_scope: row['access_scope'] as User['access_scope'] } : null;
+}
+
+export async function signInWithIdentity(db: DatabaseAdapter, identity: {
+  issuer: string;
+  subject: string;
+  email?: string;
+  name?: string;
+  admin?: boolean;
+}) {
+  return db.transaction(async tx => {
+    await lockActiveAdminChanges(db, tx);
+    const { issuer, subject, email, name, admin } = identity;
+    let user = await findUserByConfirmedIdentity(tx, issuer, subject);
+    if (!user) {
+      const pending = await tx.query(
+        'SELECT user_id FROM user_identities WHERE issuer = $1 AND subject = $2', [issuer, subject],
+      );
+      if (pending.rows.length) return 'link_pending' as const;
+      if (!email) return 'missing_email' as const;
+      const matches = await tx.query('SELECT id FROM users WHERE LOWER(email) = LOWER($1)', [email]);
+      if (matches.rows.length) {
+        if (matches.rows.length === 1) {
+          await tx.query(
+            'INSERT INTO user_identities (issuer, subject, user_id, confirmed) VALUES ($1, $2, $3, FALSE)',
+            [issuer, subject, matches.rows[0]['id']],
+          );
+        }
+        return 'link_pending' as const;
+      }
+      const result = await tx.query(
+        `INSERT INTO users (id, email, display_name, role, access_scope)
+         VALUES ($1, $2, $3, $4, 'branches') RETURNING *`,
+        [crypto.randomUUID(), email, name ?? null, 'viewer'],
+      );
+      user = rowToUser(result.rows[0]);
+      await tx.query(
+        'INSERT INTO user_identities (issuer, subject, user_id, confirmed) VALUES ($1, $2, $3, TRUE)',
+        [issuer, subject, user.id],
+      );
+    }
+    if (!user.is_active) return 'deactivated' as const;
+    if (admin === true && user.role !== 'admin') return (await updateUserRole(tx, user.id, 'admin'))!;
+    if (admin === false && user.role === 'admin' && await countAdmins(tx) > 1) {
+      return (await updateUserRole(tx, user.id, 'viewer'))!;
+    }
+    return user;
+  });
+}
