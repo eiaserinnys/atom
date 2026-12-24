@@ -20,13 +20,13 @@ export const WRITE_MCP_TOOLS = [
   "delete_card",
   "create_symlink",
   "move_node",
-  "request_node_move",
   "update_node",
   "delete_node",
   "batch_op",
 ] as const;
 
-const READ_ONLY_TOOL_NAMES = new Set<string>(READ_ONLY_MCP_TOOLS);
+// Requests can be submitted by eligible creators at either scope. Only approval moves the node.
+const TOOLS_AVAILABLE_AT_EITHER_SCOPE = new Set<string>([...READ_ONLY_MCP_TOOLS, "request_node_move"]);
 const WRITE_TOOL_NAMES = new Set<string>(WRITE_MCP_TOOLS);
 
 export function createScopedMcpServer(
@@ -39,7 +39,7 @@ export function createScopedMcpServer(
     get(target, property, receiver) {
       if (property !== "tool") return Reflect.get(target, property, receiver);
       return (name: string, ...args: unknown[]) => {
-        if (!READ_ONLY_TOOL_NAMES.has(name) && !WRITE_TOOL_NAMES.has(name)) {
+        if (!TOOLS_AVAILABLE_AT_EITHER_SCOPE.has(name) && !WRITE_TOOL_NAMES.has(name)) {
           throw new Error(`MCP tool is missing a scope classification: ${name}`);
         }
         if (scope === "read" && WRITE_TOOL_NAMES.has(name)) return undefined;

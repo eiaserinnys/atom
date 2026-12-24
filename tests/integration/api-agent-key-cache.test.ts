@@ -8,6 +8,7 @@
  * Requires TEST_DATABASE_URL to point to a test PostgreSQL database.
  */
 import Fastify, { type FastifyInstance } from "fastify";
+import { randomUUID } from "node:crypto";
 import bcrypt from "bcryptjs";
 import { jest } from "@jest/globals";
 
@@ -16,6 +17,7 @@ import { agentKeyVerifier } from "../../src/api/agent-key-auth.js";
 import { cardApiRoutes } from "../../src/api/routes/card_api.js";
 import { configRoutes } from "../../src/api/routes/config.js";
 import { mcpRoutes } from "../../src/api/routes/mcp.js";
+import { moveRequestRoutes } from "../../src/api/routes/move-requests.js";
 import type { NeighborService } from "../../src/services/embeddings/neighbors.js";
 import { insertAgent, type Agent } from "../../src/db/queries/agents.js";
 
@@ -41,6 +43,7 @@ beforeEach(async () => {
     req.jwtUser = { id: "bypass", email: "bypass@local", name: "Test Admin", role: "admin" };
   });
   await app.register(cardApiRoutes);
+  await app.register(moveRequestRoutes);
   await app.register(configRoutes);
   const neighbors: NeighborService = {
     get: async () => ({ statusCode: 503, body: { error: { code: "INDEX_UNAVAILABLE" } } }),
@@ -220,7 +223,7 @@ describe("agent key verification cache", () => {
     expect((await getTree(created.json<{ secret: string }>().secret)).statusCode).toBe(200);
   });
 
-  it("limits read keys to read-only MCP tools and REST routes", async () => {
+  it("limits tree writes for read keys across MCP and REST", async () => {
     const created = await app.inject({
       method: "POST",
       url: "/api/config/agents",
@@ -240,6 +243,7 @@ describe("agent key verification cache", () => {
       "get_node",
       "get_tree",
       "list_children",
+      "request_node_move",
       "search_cards",
     ]);
 
@@ -276,6 +280,70 @@ describe("agent key verification cache", () => {
       headers: { "x-api-key": readSecret },
       payload: { card_type: "knowledge", title: "Read key is now write" },
     })).statusCode).toBe(201);
+  });
+
+  it("lets a creator request moves over REST and MCP after its key becomes read-scoped", async () => {
+    const headers = { "x-api-key": SECRET };
+    const create = async (title: string) => {
+      const response = await app.inject({
+        method: "POST", url: "/api/cards", headers, payload: { card_type: "knowledge", title },
+      });
+      expect(response.statusCode).toBe(201);
+      return response.json<{ id: string; node_id: string }>();
+    };
+    const restCard = await create("REST request source");
+    const mcpCard = await create("MCP request source");
+    const foreignCard = await create("Foreign source");
+    const destination = await create("Visible destination");
+    const hidden = await create("Hidden destination");
+
+    const db = getIntegrationTestPool();
+    await db.query("UPDATE agents SET access_scope = 'branches' WHERE id = $1", [agent.id]);
+    await db.query("UPDATE cards SET created_by_key_id = NULL WHERE id = $1", [foreignCard.id]);
+    for (const node of [restCard, mcpCard, foreignCard, destination]) {
+      await db.query(
+        "INSERT INTO branch_grants (id, node_id, key_id, level) VALUES ($1, $2, $3, 'read')",
+        [randomUUID(), node.node_id, agent.id],
+      );
+    }
+    const updated = await app.inject({
+      method: "PATCH", url: `/api/config/agents/${agent.id}`,
+      payload: { scope: "read" },
+    });
+    expect(updated.statusCode).toBe(200);
+    expect(updated.json()).toMatchObject({ scope: "read" });
+
+    const params = (source: typeof restCard, dest = destination) => ({
+      node_id: source.node_id, destination_node_id: dest.node_id,
+    });
+    const rest = (payload: object) => app.inject({
+      method: "POST", url: "/api/tree/move-requests", headers, payload,
+    });
+    const call = async (name: string, args: object) => {
+      const rpc = await postMcpRpc(SECRET, "tools/call", 3, { name, arguments: args });
+      expect(rpc.statusCode).toBe(200);
+      return rpc.response.result as unknown as { isError?: boolean; content: Array<{ text: string }> };
+    };
+
+    expect((await rest(params(foreignCard))).statusCode).toBe(403);
+    expect((await rest(params(restCard, hidden))).statusCode).toBe(404);
+    expect(await call("request_node_move", params(foreignCard))).toMatchObject({ isError: true });
+    expect(await call("request_node_move", params(mcpCard, hidden))).toMatchObject({ isError: true });
+
+    const requested = await rest(params(restCard));
+    expect(requested.statusCode).toBe(200);
+    expect(requested.json()).toMatchObject({ ...params(restCard), status: "pending" });
+    const result = await call("request_node_move", params(mcpCard));
+    expect(result.isError).not.toBe(true);
+    expect(JSON.parse(result.content[0].text)).toMatchObject({ ...params(mcpCard), status: "pending" });
+
+    expect((await call("move_node", { node_id: mcpCard.node_id, parent_node_id: destination.node_id })).content[0].text)
+      .toMatch(/read scope/);
+    expect((await app.inject({
+      method: "POST", url: `/move-requests/${requested.json().id}/approve`, headers,
+    })).statusCode).toBe(403);
+    expect((await db.query("SELECT parent_node_id FROM tree_nodes WHERE id IN ($1, $2)", [restCard.node_id, mcpCard.node_id])).rows)
+      .toEqual([{ parent_node_id: null }, { parent_node_id: null }]);
   });
 
   it("keeps write keys registered for every current MCP tool", async () => {
