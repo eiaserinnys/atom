@@ -20,6 +20,7 @@ export const WRITE_MCP_TOOLS = [
   "delete_card",
   "create_symlink",
   "move_node",
+  "request_node_move",
   "update_node",
   "delete_node",
   "batch_op",

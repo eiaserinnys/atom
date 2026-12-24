@@ -1,4 +1,5 @@
 import { lockTreeStructure } from "../db/queries/tree-lock.js";
+import { closeMoveRequestsForDeletedNodes } from "../db/queries/move-requests.js";
 import { branchAccessSql, type BranchCaller } from "./access/branch-access.js";
 import { requireBranchWrite, requireCardHome, requireNodeWrite } from "./access/write-access.js";
 import type { Queryable } from "../db/queryable.js";
@@ -320,6 +321,8 @@ export async function deleteTreeAndOrphanCards(
   } else if (removedNodes === 0) {
     return notDeleted(plan.rootNode);
   }
+
+  await closeMoveRequestsForDeletedNodes(db, plan.nodeIds);
 
   const otherCardIds = plan.deletedCards
     .filter((planned) => planned.cardId !== requestedCardId)

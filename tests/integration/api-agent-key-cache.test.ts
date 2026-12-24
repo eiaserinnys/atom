@@ -147,8 +147,8 @@ describe("agent key verification cache", () => {
     const response = await postMcp(SECRET, "tools/list");
     expect(response.statusCode).toBe(200);
     const tools = readRpcBody(response.body).result.tools as Array<{ name: string }>;
-    expect(tools).toHaveLength(17);
-    expect(tools.map(tool => tool.name)).toEqual(expect.arrayContaining(["get_card_neighbors", "evaluate_cards"]));
+    expect(tools).toHaveLength(18);
+    expect(tools.map(tool => tool.name)).toEqual(expect.arrayContaining(["get_card_neighbors", "evaluate_cards", "request_node_move"]));
     expect((await postMcp(null, "tools/list")).statusCode).toBe(401);
   });
 
@@ -295,6 +295,7 @@ describe("agent key verification cache", () => {
       "get_tree",
       "list_children",
       "move_node",
+      "request_node_move",
       "search_cards",
       "update_card",
       "update_node",

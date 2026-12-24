@@ -14,6 +14,8 @@ interface MoveCardModalProps {
   onConfirm: (targetParentNodeId: string) => void;
   onClose: () => void;
   isLoading?: boolean;
+  requestMove?: boolean;
+  error?: string;
 }
 
 /** nodeToMove와 그 모든 하위 노드 ID를 재귀적으로 수집 */
@@ -28,10 +30,11 @@ interface StructureNodeItemProps {
   selectedId: string | null;
   onSelect: (id: string) => void;
   depth?: number;
+  requestMove?: boolean;
 }
 
-function StructureNodeItem({ node, excludeIds, selectedId, onSelect, depth = 0 }: StructureNodeItemProps) {
-  const isExcluded = excludeIds.has(node.id) || node.access_level === 'read';
+function StructureNodeItem({ node, excludeIds, selectedId, onSelect, requestMove, depth = 0 }: StructureNodeItemProps) {
+  const isExcluded = excludeIds.has(node.id) || (!requestMove && node.access_level === 'read');
   const isSelected = selectedId === node.id;
   const structureChildren = node.children?.filter(c => c.card.card_type === 'structure') ?? [];
 
@@ -62,6 +65,7 @@ function StructureNodeItem({ node, excludeIds, selectedId, onSelect, depth = 0 }
               selectedId={selectedId}
               onSelect={onSelect}
               depth={depth + 1}
+              requestMove={requestMove}
             />
           ))}
         </div>
@@ -70,7 +74,7 @@ function StructureNodeItem({ node, excludeIds, selectedId, onSelect, depth = 0 }
   );
 }
 
-export function MoveCardModal({ nodeToMove, onConfirm, onClose, isLoading = false }: MoveCardModalProps) {
+export function MoveCardModal({ nodeToMove, onConfirm, onClose, isLoading = false, requestMove = false, error }: MoveCardModalProps) {
   const { t } = useTranslation();
   const [selectedId, setSelectedId] = useState<string | null>(null);
 
@@ -105,9 +109,9 @@ export function MoveCardModal({ nodeToMove, onConfirm, onClose, isLoading = fals
         aria-labelledby={titleId}
         className="bg-card border border-border rounded-none shadow-card w-full max-w-sm mx-4 p-6 flex flex-col gap-4 max-h-[70vh]"
       >
-        <h2 id={titleId} className="text-base font-semibold text-foreground">{t('move_modal.title')}</h2>
+        <h2 id={titleId} className="text-base font-semibold text-foreground">{requestMove ? 'Ask to move' : t('move_modal.title')}</h2>
 
-        <p className="text-[13px] text-muted-foreground">{t('move_modal.select_hint')}</p>
+        <p className="text-[13px] text-muted-foreground">{requestMove ? 'Choose a destination. After approval, access will follow that destination.' : t('move_modal.select_hint')}</p>
 
         <div className="flex-1 overflow-y-auto border border-border rounded-none px-1 py-1 min-h-[120px] flex flex-col">
           {treeLoading && (
@@ -123,10 +127,12 @@ export function MoveCardModal({ nodeToMove, onConfirm, onClose, isLoading = fals
               excludeIds={excludeIds}
               selectedId={selectedId}
               onSelect={setSelectedId}
+              requestMove={requestMove}
             />
           ))}
         </div>
 
+        {error && <p role="alert" className="text-sm">{error}</p>}
         <div className="flex justify-end gap-2">
           <button
             ref={cancelRef}
@@ -141,7 +147,7 @@ export function MoveCardModal({ nodeToMove, onConfirm, onClose, isLoading = fals
             disabled={!selectedId || isLoading}
             className="px-3 py-1.5 text-sm bg-primary hover:opacity-90 text-primary-foreground rounded-none transition-colors disabled:opacity-40 disabled:cursor-not-allowed inline-flex items-center gap-1.5"
           >
-            {isLoading && <Spinner size="sm" />}{t('move_modal.confirm_btn')}
+            {isLoading && <Spinner size="sm" />}{requestMove ? 'Send request' : t('move_modal.confirm_btn')}
           </button>
         </div>
       </div>

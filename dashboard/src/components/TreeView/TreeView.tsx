@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import {
   DndContext,
@@ -8,6 +8,7 @@ import {
 import { FileText, Folder, LogOut, Plus } from 'lucide-react';
 import { api, type TreeNodeData } from '../../api/client';
 import { fetchRootsWithChildren } from '../../api/treeQueries';
+import { askToMove, moveRequestsKey } from '../../api/moveRequests';
 import { PanelState } from '../PanelState';
 import { Spinner } from '../Spinner';
 import { ConfigActionButton } from '../Config/ConfigFields';
@@ -42,6 +43,7 @@ interface TreeViewProps {
   showLogout?: boolean;
   revealRequest?: number;
   canCreateRoot?: boolean;
+  moveRequestsEnabled?: boolean;
 }
 
 interface ContextMenuState {
@@ -50,8 +52,13 @@ interface ContextMenuState {
   node: TreeNodeData;
 }
 
-export function TreeView({ selectedNodeId, onSelect, initialSelectedNodeId, searchResults = [], showLogout = true, revealRequest, canCreateRoot = true }: TreeViewProps) {
+export function TreeView({ selectedNodeId, onSelect, initialSelectedNodeId, searchResults = [], showLogout = true, revealRequest, canCreateRoot = true, moveRequestsEnabled = false }: TreeViewProps) {
   const { t } = useTranslation();
+  const queryClient = useQueryClient();
+  const askMutation = useMutation({
+    mutationFn: ({ nodeId, destinationId }: { nodeId: string; destinationId: string }) => askToMove(nodeId, destinationId),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: moveRequestsKey }),
+  });
   const { data: roots, isLoading, error } = useQuery({
     queryKey: rootTreeQueryKey(),
     queryFn: fetchRootsWithChildren,
@@ -146,8 +153,8 @@ export function TreeView({ selectedNodeId, onSelect, initialSelectedNodeId, sear
   // eslint-disable-next-line react-hooks/preserve-manual-memoization -- Keep the tree node context-menu handler stable across renders.
   const handleContextMenu = useCallback((x: number, y: number, node: TreeNodeData, row: HTMLElement) => {
     openerRowRef.current = row;
-    if (buildContextMenuActionDescriptors(node).length > 0) setContextMenu({ x, y, node });
-  }, []);
+    if ((moveRequestsEnabled && !node.is_symlink) || buildContextMenuActionDescriptors(node).length > 0) setContextMenu({ x, y, node });
+  }, [moveRequestsEnabled]);
 
   useEffect(() => () => stopWaitingForMove.current(), []);
 
@@ -269,7 +276,13 @@ export function TreeView({ selectedNodeId, onSelect, initialSelectedNodeId, sear
             <ContextMenu
               x={contextMenu.x}
               y={contextMenu.y}
-              items={buildContextMenuItems(contextMenu.node)}
+              items={[
+                ...buildContextMenuItems(contextMenu.node),
+                ...(moveRequestsEnabled && !contextMenu.node.is_symlink ? [{ label: 'Ask to move', onClick: () => {
+                  askMutation.reset();
+                  setModal({ type: 'move', node: contextMenu.node, requestMove: true });
+                } }] : []),
+              ]}
               onClose={() => setContextMenu(null)}
             />
           )}
@@ -296,7 +309,13 @@ export function TreeView({ selectedNodeId, onSelect, initialSelectedNodeId, sear
           {modal.type === 'move' && (
             <MoveCardModal
               nodeToMove={modal.node}
+              requestMove={modal.requestMove}
+              error={modal.requestMove ? askMutation.error?.message : undefined}
               onConfirm={(targetParentNodeId) => {
+                if (modal.requestMove) {
+                  askMutation.mutate({ nodeId: modal.node.id, destinationId: targetParentNodeId }, { onSuccess: closeDialogToOpener });
+                  return;
+                }
                 moveNode(
                   buildAppendMovePayload(modal.node.id, targetParentNodeId),
                   {
@@ -309,7 +328,7 @@ export function TreeView({ selectedNodeId, onSelect, initialSelectedNodeId, sear
                 );
               }}
               onClose={closeDialogToOpener}
-              isLoading={moveMutation.isPending}
+              isLoading={modal.requestMove ? askMutation.isPending : moveMutation.isPending}
             />
           )}
 

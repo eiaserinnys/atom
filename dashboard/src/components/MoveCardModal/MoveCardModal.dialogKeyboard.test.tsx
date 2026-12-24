@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { api, type TreeNodeData } from '../../api/client';
 import english from '../../locales/en/translation.json';
 import { MoveCardModal } from './MoveCardModal';
+import { structureTreeQueryKey } from '../../query/queryKeys';
 
 function node(id: string, title: string, type: 'structure' | 'knowledge' = 'structure'): TreeNodeData {
   return {
@@ -65,6 +66,15 @@ describe('MoveCardModal as a keyboard dialog', () => {
     client.clear();
     vi.restoreAllMocks();
     vi.unstubAllGlobals();
+  });
+
+  test('asks to move into a destination with read access', async () => {
+    client.setQueryData(structureTreeQueryKey(), [{ ...node('target', 'Target'), access_level: 'read' }]);
+    const onConfirm = vi.fn();
+    await renderModal(modal({ requestMove: true, onConfirm }));
+    act(() => button('Target').click());
+    act(() => button('Send request').click());
+    expect(onConfirm).toHaveBeenCalledWith('target');
   });
 
   test('opening puts focus on Cancel, the first thing to act on (there is no input)', async () => {
