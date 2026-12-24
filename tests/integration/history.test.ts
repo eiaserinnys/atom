@@ -81,6 +81,10 @@ describe.each(["postgres", "sqlite"] as const)("Atom history on %s", backend => 
             return result.content[0].text;
           };
 
+          delete process.env.HISTORY_DAYS;
+          expect((await rest("GET", "/api/config/history")).json().enabled).toBe(false);
+          process.env.HISTORY_DAYS = "7";
+
           const rootResponse = await rest("POST", "/cards", { title: "Tree", card_type: "structure" });
           expect(rootResponse.statusCode).toBe(201);
           const root = rootResponse.json().node_id;
@@ -128,6 +132,25 @@ describe.each(["postgres", "sqlite"] as const)("Atom history on %s", backend => 
           })).statusCode).toBe(204);
           expect((await db.query("SELECT action FROM history_entries WHERE kind = 'permission' ORDER BY action")).rows)
             .toEqual([{ action: "createGroup" }, { action: "grant" }, { action: "scope" }]);
+
+          const grant = (await rest("GET", "/api/config/history?kind=permission&node=" + root)).json();
+          expect(grant.enabled).toBe(true);
+          expect(grant.entries).toHaveLength(1);
+          expect(grant.entries[0]).toMatchObject({ node_id: root, node_title: "Tree" });
+          expect(JSON.parse(grant.entries[0].detail)).toMatchObject({ subject: "key", id: key.id, level: "read" });
+          expect((await rest("GET", "/api/config/history.csv?kind=permission&node=" + root)).body)
+            .toContain('""level"":""read""');
+
+          const batch = await rest("POST", "/batch", { updates: [
+            { card_id: rootResponse.json().id, title: "Renamed tree" },
+            { card_id: keyed.json().id, title: "Renamed child" },
+          ] });
+          expect(batch.statusCode).toBe(200);
+          const branch = (await rest("GET", "/api/config/history?kind=change&node=" + root)).json().entries;
+          expect(branch.filter((entry: { action: string }) => entry.action === "batch_op")).toEqual(expect.arrayContaining([
+            expect.objectContaining({ node_id: root, node_title: "Renamed tree" }),
+            expect.objectContaining({ node_id: keyed.json().node_id, node_title: "Renamed child" }),
+          ]));
 
           const issuer = "https://history-fixture.example";
           for (const [subject, confirm] of [["fixture-confirm", true], ["fixture-reject", false]] as const) {
@@ -186,7 +209,7 @@ describe.each(["postgres", "sqlite"] as const)("Atom history on %s", backend => 
           const csv = (await rest("GET", "/api/config/history.csv" + query)).body.trim().split("\r\n");
           expect(list).toHaveLength(1);
           expect(csv).toHaveLength(2);
-          expect(csv[1]).toBe(["occurred_at", "kind", "action", "result", "user_id", "user_name", "key_id", "key_name", "node_id"]
+          expect(csv[1]).toBe(["occurred_at", "kind", "action", "result", "user_id", "user_name", "key_id", "key_name", "node_id", "node_title", "detail"]
             .map(column => '"' + (list[0][column] ?? "") + '"').join(","));
           const secondSearch = "/search?q=privateotherword&rootNodeId=" + root;
           expect((await rest("GET", secondSearch)).statusCode).toBe(200);

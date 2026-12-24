@@ -4,6 +4,8 @@ import { z } from "zod";
 import { getDb } from "../../db/client.js";
 import { requireRole } from "../config/policy.js";
 
+import { historyDays } from "../../services/history/writer.js";
+
 const PAGE_SIZE = 50;
 const EXPORT_BATCH_SIZE = 500;
 
@@ -20,7 +22,7 @@ const filters = z.object({
 });
 
 const columns = ["occurred_at", "kind", "action", "result", "user_id", "user_name",
-  "key_id", "key_name", "node_id"] as const;
+  "key_id", "key_name", "node_id", "node_title", "detail"] as const;
 
 function csvCell(value: unknown): string {
   const raw = value instanceof Date ? value.toISOString() : String(value ?? "");
@@ -71,7 +73,10 @@ export const historyRoutes: FastifyPluginAsync = async app => {
         }
         const where = conditions.length ? "WHERE " + conditions.join(" AND ") : "";
         const { rows } = await db.query(
-          `SELECT id, ${columns.join(", ")}, CAST(occurred_at AS TEXT) AS cursor_time
+          `SELECT id, ${columns.filter(column => column !== "node_title").join(", ")},
+                  (SELECT c.title FROM tree_nodes n JOIN cards c ON c.id = n.card_id
+                   WHERE n.id = history_entries.node_id) AS node_title,
+                  CAST(occurred_at AS TEXT) AS cursor_time
            FROM history_entries ${where} ORDER BY occurred_at DESC, id DESC LIMIT ${limit}`, args,
         );
         return rows;
@@ -92,7 +97,7 @@ export const historyRoutes: FastifyPluginAsync = async app => {
         const nextCursor = rows.length > PAGE_SIZE && last
           ? Buffer.from(JSON.stringify([last.cursor_time, last.id])).toString("base64url")
           : null;
-        return { entries: page.map(({ cursor_time: _cursorTime, ...entry }) => entry), nextCursor };
+        return { enabled: historyDays() !== undefined, entries: page.map(({ cursor_time: _cursorTime, ...entry }) => entry), nextCursor };
       }
 
       async function* csv() {

@@ -10,6 +10,7 @@ export interface HistoryEvent {
   nodeId?: string | null;
   cardId?: string;
   occurredAt?: string;
+  detail?: Record<string, unknown>;
 }
 
 export function historyDays(value = process.env.HISTORY_DAYS): number | undefined {
@@ -24,7 +25,7 @@ export function historyDays(value = process.env.HISTORY_DAYS): number | undefine
 export async function insertHistory(db: Queryable, entries: HistoryEvent[]): Promise<void> {
   if (!entries.length) return;
   const values: unknown[] = [];
-  const rows = entries.map(({ occurredAt, kind, action, result, caller, nodeId, cardId }) => {
+  const rows = entries.map(({ occurredAt, kind, action, result, caller, nodeId, cardId, detail }) => {
     const row = [randomUUID(), occurredAt ?? new Date().toISOString(), kind, action, result,
       caller?.subject === "user" ? caller.id : null, caller?.subject === "key" ? caller.id : null, nodeId ?? null];
     const placeholders = row.map(value => "$" + values.push(value));
@@ -34,10 +35,11 @@ export async function insertHistory(db: Queryable, entries: HistoryEvent[]): Pro
     placeholders[7] = `COALESCE(${placeholders[7]}, (SELECT id FROM tree_nodes WHERE card_id = ${card} AND is_symlink = FALSE LIMIT 1))`;
     placeholders.push(`(SELECT COALESCE(display_name, email) FROM users WHERE id = ${user})`,
       `(SELECT COALESCE(display_name, agent_id) FROM agents WHERE id = ${key})`);
+    placeholders.push("$" + values.push(detail ? JSON.stringify(detail) : null));
     return "(" + placeholders.join(", ") + ")";
   });
   await db.query(
-    `INSERT INTO history_entries (id, occurred_at, kind, action, result, user_id, key_id, node_id, user_name, key_name)
+    `INSERT INTO history_entries (id, occurred_at, kind, action, result, user_id, key_id, node_id, user_name, key_name, detail)
      VALUES ${rows.join(", ")}`, values,
   );
 }
@@ -107,19 +109,21 @@ export function createHistoryQueue(db: DatabaseAdapter, days: number, onError: (
 
 export async function recordPermission(
   tx: Queryable, action: string, caller?: HistoryEvent["caller"], nodeId?: string,
+  detail?: HistoryEvent["detail"],
 ): Promise<void> {
   if (historyDays() === undefined) return;
-  await insertHistory(tx, [{ kind: "permission", action, caller, nodeId, result: "ok" }]);
+  await insertHistory(tx, [{ kind: "permission", action, caller, nodeId, detail, result: "ok" }]);
 }
 
 export async function permissionMutation<T>(
   db: DatabaseAdapter, action: string, caller: BranchCaller | undefined,
   mutate: (tx: Queryable) => Promise<T>,
+  detail: (result: NonNullable<T>) => Record<string, unknown>,
 ): Promise<T> {
   if (historyDays() === undefined) return mutate(db);
   return db.transaction(async tx => {
     const result = await mutate(tx);
-    if (result != null) await recordPermission(tx, action, caller);
+    if (result != null) await recordPermission(tx, action, caller, undefined, detail(result));
     return result;
   });
 }

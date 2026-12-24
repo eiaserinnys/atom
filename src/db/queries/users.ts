@@ -180,17 +180,20 @@ export async function signInWithIdentity(db: DatabaseAdapter, identity: {
         'INSERT INTO user_identities (issuer, subject, user_id, confirmed) VALUES ($1, $2, $3, TRUE)',
         [issuer, subject, user.id],
       );
-      await recordPermission(tx, "provision_oidc_account", { subject: "user", id: user.id });
+      await recordPermission(tx, "provision_oidc_account", { subject: "user", id: user.id }, undefined,
+        { id: user.id, email: user.email, role: user.role, access_scope: user.access_scope });
     }
     if (!user.is_active) return 'deactivated' as const;
     if (admin === true && user.role !== 'admin') {
       const updated = (await updateUserRole(tx, user.id, 'admin'))!;
-      await recordPermission(tx, "update_oidc_role", { subject: "user", id: user.id });
+      await recordPermission(tx, "update_oidc_role", { subject: "user", id: user.id }, undefined,
+        { id: user.id, role: updated.role });
       return updated;
     }
     if (admin === false && user.role === 'admin' && await countAdmins(tx) > 1) {
       const updated = (await updateUserRole(tx, user.id, 'viewer'))!;
-      await recordPermission(tx, "update_oidc_role", { subject: "user", id: user.id });
+      await recordPermission(tx, "update_oidc_role", { subject: "user", id: user.id }, undefined,
+        { id: user.id, role: updated.role });
       return updated;
     }
     return user;

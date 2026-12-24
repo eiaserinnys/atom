@@ -1,4 +1,4 @@
-import { recordChange } from "./history/writer.js";
+import { historyDays, insertHistory } from "./history/writer.js";
 import type { BranchCaller } from "./access/branch-access.js";
 import { getDb } from "../db/client.js";
 import { assertTreeParent, selectNodeById } from "../db/queries/tree.js";
@@ -168,7 +168,25 @@ export async function executeBatchOp(
       if (node) await assertTreeParent(client, node.id, node.parent_node_id);
     }
 
-    if (patches.length) await recordChange(client, "batch_op", caller);
+    if (historyDays() !== undefined && patches.length) {
+      const historyNodes = new Set<string>();
+      const updatedCards = new Set<string>();
+      for (const patch of patches) {
+        if ("nodeId" in patch) historyNodes.add(patch.nodeId);
+        else if (patch.type === "card:deleted") {
+          for (const nodeId of patch.nodeIds) historyNodes.add(nodeId);
+        } else updatedCards.add(patch.cardId);
+      }
+      for (const cardId of updatedCards) {
+        const { rows } = await client.query<{ id: string }>(
+          "SELECT id FROM tree_nodes WHERE card_id = $1", [cardId],
+        );
+        for (const node of rows) historyNodes.add(node.id);
+      }
+      for (const nodeId of historyNodes) {
+        await insertHistory(client, [{ kind: "change", action: "batch_op", caller, nodeId, result: "ok" }]);
+      }
+    }
     return { result, patches };
   });
 

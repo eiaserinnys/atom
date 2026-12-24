@@ -66,6 +66,9 @@ export const permissionsRoutes: FastifyPluginAsync = async (app) => {
     const parsed = change.safeParse(req.body);
     if (!parsed.success) return reply.code(400).send({ error: 'Invalid permissions change' });
     const input = parsed.data;
+    const { action: _action, ...values } = input;
+    const detail: Record<string, unknown> = values;
+    delete detail.confirm;
     const disconnect: Array<string | undefined> = [];
     const failure = await getDb().transaction(async db => {
       switch (input.action) {
@@ -96,9 +99,12 @@ export const permissionsRoutes: FastifyPluginAsync = async (app) => {
           }
           break;
         }
-        case 'createGroup':
-          await db.query('INSERT INTO groups (id, name) VALUES ($1, $2)', [crypto.randomUUID(), input.name]);
+        case 'createGroup': {
+          const groupId = crypto.randomUUID();
+          await db.query('INSERT INTO groups (id, name) VALUES ($1, $2)', [groupId, input.name]);
+          detail.id = groupId;
           break;
+        }
         case 'renameGroup':
           await db.query('UPDATE groups SET name = $1 WHERE id = $2', [input.name, input.id]);
           break;
@@ -123,7 +129,7 @@ export const permissionsRoutes: FastifyPluginAsync = async (app) => {
           }
           break;
       }
-      await recordPermission(db, input.action, req.mutationCaller, input.action === "grant" ? input.nodeId : undefined);
+      await recordPermission(db, input.action, req.mutationCaller, input.action === "grant" ? input.nodeId : undefined, detail);
       return null;
     });
     if (failure) return reply.code(failure.status).send({ error: failure.error });

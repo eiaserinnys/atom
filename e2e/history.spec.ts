@@ -40,9 +40,9 @@ test('filters and exports Atom history in Settings', async ({ page, request }, i
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
   await page.getByRole('button', { name: 'History', exact: true }).click();
   const panel = page.getByRole('region', { name: 'History', exact: true });
-  await expect(panel.getByText(node_id, { exact: true })).toHaveCount(0);
+  await expect(panel.getByText('Documentation · ' + node_id, { exact: true })).toHaveCount(0);
   await panel.getByRole("button", { name: "Load more" }).click();
-  await expect(panel.getByText(node_id, { exact: true }).first()).toBeVisible();
+  await expect(panel.getByText('Documentation · ' + node_id, { exact: true }).first()).toBeVisible();
   await panel.getByLabel('Person or key').selectOption('key:' + key.id);
   await panel.getByLabel('Kind').selectOption('change');
   await panel.getByLabel('Branch node ID').fill(node_id);
