@@ -123,6 +123,15 @@ it.each(['sqlite', 'postgres'] as const)('validates OIDC responses and UserInfo 
       expect((await app.inject({
         url: '/api/auth/status', headers: { Authorization: 'Bearer ' + tokens.json().access_token },
       })).json()).toEqual({ authenticated: false });
+      delete process.env["DASHBOARD_ADMIN_PASSWORD"];
+      expect((await refresh()).json()).toEqual({ error: "invalid_grant" });
+      expect((await app.inject({
+        url: "/api/auth/status", cookies: { atom_auth: passwordCookie.value },
+      })).json()).toEqual({ authenticated: false });
+      expect((await app.inject({
+        url: "/api/auth/status", headers: { Authorization: "Bearer " + tokens.json().access_token },
+      })).json()).toEqual({ authenticated: false });
+      process.env["DASHBOARD_ADMIN_PASSWORD"] = "rotated-fixture-password";
       orch.status.enabled = false;
       expect((await passwordLogin()).statusCode).toBe(403);
       for (variant of ['state', 'nonce', 'issuer', 'audience', 'signature', 'userinfo_mismatch', 'missing_email', 'valid']) {
@@ -154,6 +163,8 @@ it.each(['sqlite', 'postgres'] as const)('validates OIDC responses and UserInfo 
         }
         const user = await findUserByConfirmedIdentity(db, issuer, 'person');
         expect(user?.display_name).toBe('Provider Name');
+        delete process.env["DASHBOARD_ADMIN_PASSWORD"];
+        expect((await status()).json()).toMatchObject({ authenticated: true });
         expect(userInfoCalls).toBe(3);
         const publicNode = await branch(db, "Public");
         const privateNode = await branch(db, "Private");
