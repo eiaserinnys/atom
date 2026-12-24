@@ -38,6 +38,11 @@ export async function authMiddleware(
     return;
   }
 
+  if (req.routeOptions.url?.startsWith("/api/config/history") && req.headers["x-api-key"]) {
+    reply.code(403).send({ error: "Admin access required" });
+    return;
+  }
+
   // Auth routes, MCP endpoint, and well-known discovery are always accessible
   // (MCP handles its own auth via Bearer token; well-known must be publicly reachable
   //  so MCP clients don't fall back to OAuth discovery)

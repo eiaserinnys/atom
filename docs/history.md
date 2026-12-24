@@ -1,0 +1,9 @@
+# Atom history
+
+Set `HISTORY_DAYS` to an integer from 1 through 3650 and restart Atom to record history. With the variable unset, Atom records no entries. Admins can still view any history already stored.
+
+Open **Settings → History** to filter by person or API key, branch node ID, event kind, and time. The branch filter includes the node itself and its current descendants. The CSV export uses the applied filters. Unknown callers, such as an unauthenticated request, have no saved identity.
+
+Card and tree changes and permission updates are recorded in the same database transaction as the change. A batch contributes one event. The event stores its action, outcome, timestamp, and available caller and node identifiers. It excludes card text, search terms, API secrets, and login tokens.
+
+Reads and searches are written by a background queue. Identical reads from the same caller are folded into one entry for 60 seconds. The queue also writes sign-ins and refusals. Atom expires old entries at startup and then once a day while recording is enabled. PostgreSQL and SQLite both store the history locally.

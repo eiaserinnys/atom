@@ -31,7 +31,7 @@ if (!testDir.startsWith(path.join(tempRoot, 'atom-e2e-')) ||
 // Use non-production ports to avoid interfering with any running services.
 // Use 127.0.0.1 explicitly — Fastify binds to 0.0.0.0 (IPv4),
 // and "localhost" may resolve to ::1 (IPv6) on some systems.
-const TEST_API_PORT = '14200';
+const TEST_API_PORT = process.env.ATOM_E2E_API_PORT ?? '14200';
 const TEST_API_HOST = '127.0.0.1';
 const TEST_FRONTEND_PORT = 15173;
 // A second, password-mode server for the fresh-install spec; e2e/fresh-install-server.mjs prepares and starts it.

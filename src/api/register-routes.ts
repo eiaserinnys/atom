@@ -1,3 +1,5 @@
+import type { createHistoryQueue } from "../services/history/writer.js";
+import { historyRoutes } from "./routes/history.js";
 import { cardRoutes } from "./routes/cards.js";
 import { treeRoutes } from "./routes/tree.js";
 import { searchRoutes } from "./routes/search.js";
@@ -23,13 +25,14 @@ import { assertRouteAccessRule } from "./route-access.js";
 import { authMiddleware } from "./middleware/auth.js";
 
 interface RouteDependencies {
+  history?: ReturnType<typeof createHistoryQueue>;
   neighborService: NeighborService;
   queryNeighbors: ReturnType<typeof createQueryNeighborService>;
   openAI: ReturnType<typeof createOpenAIConfigRoutes>;
   dashboardDir?: string;
 }
 
-export function registerRoutes(app: FastifyInstance, { neighborService, queryNeighbors, openAI, dashboardDir }: RouteDependencies): void {
+export function registerRoutes(app: FastifyInstance, { neighborService, queryNeighbors, openAI, dashboardDir, history }: RouteDependencies): void {
   app.addHook("onRoute", assertRouteAccessRule);
   // Version info — no auth required
   app.get('/api/version', async (_req, reply) => {
@@ -48,11 +51,12 @@ export function registerRoutes(app: FastifyInstance, { neighborService, queryNei
   app.register(searchRoutes);
   app.register(createSearchEvaluateRoutes());
   app.register(createSearchExpandRoutes(queryNeighbors));
-  app.register(mcpRoutes, { neighborService });
+  app.register(mcpRoutes, { neighborService, history });
   app.register(eventsRoutes);
   app.register(batchRoutes);
   app.register(configRoutes);
   app.register(permissionsRoutes);
+  app.register(historyRoutes);
   app.register(unfurlRoutes);
   app.register(cardApiRoutes);
   app.register(systemRoutes);

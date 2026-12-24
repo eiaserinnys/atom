@@ -54,7 +54,7 @@ export function ConfigActionButton({ children, disabled, tone = "brand", title, 
   return (
     <button
       className={`px-4 py-2 text-sm font-medium rounded-none ${color} ${tone === "secondary" ? "" : "hover:opacity-90"} disabled:opacity-50`}
-      type={submit ? "submit" : undefined}
+      type={submit ? "submit" : "button"}
       onClick={onClick}
       disabled={disabled}
       title={title}

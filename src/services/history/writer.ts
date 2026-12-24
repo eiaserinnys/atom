@@ -1,0 +1,120 @@
+import { randomUUID } from "node:crypto";
+import type { DatabaseAdapter, Queryable } from "../../db/adapter.js";
+import type { BranchCaller } from "../access/branch-access.js";
+
+export interface HistoryEvent {
+  kind: "change" | "permission" | "sign_in" | "refused" | "read";
+  action: string;
+  result: "ok" | "denied";
+  caller?: Pick<BranchCaller, "subject" | "id">;
+  nodeId?: string | null;
+  cardId?: string;
+  occurredAt?: string;
+}
+
+export function historyDays(value = process.env.HISTORY_DAYS): number | undefined {
+  if (value === undefined) return undefined;
+  const days = Number(value);
+  if (!/^\d+$/.test(value) || days < 1 || days > 3650) {
+    throw new Error("HISTORY_DAYS must be an integer from 1 to 3650");
+  }
+  return days;
+}
+
+export async function insertHistory(db: Queryable, entries: HistoryEvent[]): Promise<void> {
+  if (!entries.length) return;
+  const values: unknown[] = [];
+  const rows = entries.map(({ occurredAt, kind, action, result, caller, nodeId, cardId }) => {
+    const row = [randomUUID(), occurredAt ?? new Date().toISOString(), kind, action, result,
+      caller?.subject === "user" ? caller.id : null, caller?.subject === "key" ? caller.id : null, nodeId ?? null];
+    const placeholders = row.map(value => "$" + values.push(value));
+    const card = "$" + values.push(cardId ?? null);
+    const user = "$" + values.push(caller?.subject === "user" ? caller.id : null);
+    const key = "$" + values.push(caller?.subject === "key" ? caller.id : null);
+    placeholders[7] = `COALESCE(${placeholders[7]}, (SELECT id FROM tree_nodes WHERE card_id = ${card} AND is_symlink = FALSE LIMIT 1))`;
+    placeholders.push(`(SELECT COALESCE(display_name, email) FROM users WHERE id = ${user})`,
+      `(SELECT COALESCE(display_name, agent_id) FROM agents WHERE id = ${key})`);
+    return "(" + placeholders.join(", ") + ")";
+  });
+  await db.query(
+    `INSERT INTO history_entries (id, occurred_at, kind, action, result, user_id, key_id, node_id, user_name, key_name)
+     VALUES ${rows.join(", ")}`, values,
+  );
+}
+
+export async function recordChange(
+  tx: Queryable, action: string, caller?: BranchCaller, nodeId?: string | null,
+): Promise<void> {
+  if (historyDays() === undefined) return;
+  await insertHistory(tx, [{ kind: "change", action, caller, nodeId, result: "ok" }]);
+}
+
+const READ_WINDOW_MS = 60_000;
+const DAY_MS = 86_400_000;
+const BATCH_SIZE = 50;
+
+export function createHistoryQueue(db: DatabaseAdapter, days: number, onError: (error: unknown) => void) {
+  const pending: HistoryEvent[] = [];
+  const reads = new Map<string, number>();
+  let writing: Promise<void> | undefined;
+  let nextExpiry = 0;
+
+  async function flush(now = Date.now()) {
+    if (writing) return writing;
+    writing = (async () => {
+      for (const [key, seen] of reads) {
+        if (now - seen >= READ_WINDOW_MS) reads.delete(key);
+      }
+      if (pending.length) {
+        const batch = pending.slice(0, BATCH_SIZE);
+        await insertHistory(db, batch);
+        pending.splice(0, batch.length);
+      }
+      if (now >= nextExpiry) {
+        await db.query("DELETE FROM history_entries WHERE occurred_at < $1",
+          [new Date(now - days * DAY_MS).toISOString()]);
+        nextExpiry = now + DAY_MS;
+      }
+    })().finally(() => { writing = undefined; });
+    return writing;
+  }
+
+  const timer = setInterval(() => { void flush().catch(onError); }, 1000);
+  timer.unref();
+  return {
+    enqueue(event: HistoryEvent, now = Date.now()) {
+      if (event.kind === "read") {
+        const key = JSON.stringify([event.caller?.subject, event.caller?.id, event.action, event.nodeId, event.cardId]);
+        const seen = reads.get(key);
+        if (seen !== undefined && now - seen < READ_WINDOW_MS) return;
+        reads.set(key, now);
+      }
+      pending.push({ ...event, occurredAt: new Date(now).toISOString() });
+    },
+    flush,
+    async close() {
+      clearInterval(timer);
+      await writing;
+      while (pending.length) await flush();
+    },
+  };
+}
+
+export async function recordPermission(
+  tx: Queryable, action: string, caller?: BranchCaller, nodeId?: string,
+): Promise<void> {
+  if (historyDays() === undefined) return;
+  await insertHistory(tx, [{ kind: "permission", action, caller, nodeId, result: "ok" }]);
+}
+
+export async function permissionMutation<T>(
+  db: DatabaseAdapter, action: string, caller: BranchCaller | undefined,
+  mutate: (tx: Queryable) => Promise<T>,
+): Promise<T> {
+  if (historyDays() === undefined) return mutate(db);
+  return db.transaction(async tx => {
+    const result = await mutate(tx);
+    if (result != null) await recordPermission(tx, action, caller);
+    return result;
+  });
+}

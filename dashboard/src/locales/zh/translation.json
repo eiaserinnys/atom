@@ -82,6 +82,7 @@
     "settings": "设置",
     "tab_users": "用户管理",
     "tab_permissions": "权限",
+    "tab_history": "历史记录",
     "tab_agents": "API 密钥",
     "tab_credentials": "外部认证",
     "tab_language": "语言",

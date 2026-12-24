@@ -1,3 +1,4 @@
+import { recordChange, historyDays } from "./history/writer.js";
 import { readDatabase } from "./access/read-database.js";
 import { lockTreeStructure } from "../db/queries/tree-lock.js";
 import type { BranchCaller } from "./access/branch-access.js";
@@ -67,6 +68,7 @@ export async function createCard(
     );
     const scoped = readDatabase({ dbType: getDb().dbType, query: client.query.bind(client) }, caller);
     const visibleCard = caller?.accessScope === "branches" ? await selectCardById(scoped, card.id) : card;
+    await recordChange(client, "create_card", caller, node.id);
     return { card, visibleCard, node };
   });
 
@@ -122,12 +124,21 @@ export async function updateCard(
   if (input.title !== undefined) assertValidCardTitle(input.title);
   assertUuidArray("references", input.references);
   const contentChanged = input.content !== undefined;
-  const result = caller?.accessScope === "branches"
+  const scoped = caller?.accessScope === "branches";
+  const result = scoped || historyDays() !== undefined
     ? await getDb().transaction(async (client) => {
-      await lockTreeStructure(client);
-      await requireCardHome(client, caller, id, true);
-      const references = await preserveHiddenReferences(client, caller, id, input.references);
-      return updateCardById(client, id, { ...input, references }, contentChanged, agentId ?? undefined, expectedVersion);
+      let references = input.references;
+      if (scoped) {
+        await lockTreeStructure(client);
+        await requireCardHome(client, caller, id, true);
+        references = await preserveHiddenReferences(client, caller, id, input.references);
+      }
+      const updated = await updateCardById(client, id, { ...input, references }, contentChanged, agentId ?? undefined, expectedVersion);
+      if (updated && !updated.conflict && historyDays() !== undefined) {
+        const home = (await selectNodesByCardId(client, id)).find(node => !node.is_symlink);
+        await recordChange(client, "update_card", caller, home?.id);
+      }
+      return updated;
     })
     : await updateCardById(getDb(), id, input, contentChanged, agentId ?? undefined, expectedVersion);
 
@@ -146,9 +157,13 @@ export async function updateCard(
 }
 
 export async function deleteCard(id: string, caller?: BranchCaller): Promise<DeletionSummary | null> {
-  const result = await getDb().transaction((client) =>
-    deleteTreeAndOrphanCards(client, { cardId: id }, caller)
-  );
+  const result = await getDb().transaction(async (client) => {
+    const home = historyDays() === undefined ? undefined
+      : (await selectNodesByCardId(client, id)).find(node => !node.is_symlink);
+    const deleted = await deleteTreeAndOrphanCards(client, { cardId: id }, caller);
+    if (deleted.deleted) await recordChange(client, "delete_card", caller, home?.id);
+    return deleted;
+  });
   if (!result.deleted) return null;
   for (const card of result.deletedCards) {
     eventBus.emit("atom:event", {

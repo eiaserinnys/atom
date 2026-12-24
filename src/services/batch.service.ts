@@ -1,3 +1,4 @@
+import { recordChange } from "./history/writer.js";
 import type { BranchCaller } from "./access/branch-access.js";
 import { getDb } from "../db/client.js";
 import { assertTreeParent, selectNodeById } from "../db/queries/tree.js";
@@ -167,6 +168,7 @@ export async function executeBatchOp(
       if (node) await assertTreeParent(client, node.id, node.parent_node_id);
     }
 
+    if (patches.length) await recordChange(client, "batch_op", caller);
     return { result, patches };
   });
 

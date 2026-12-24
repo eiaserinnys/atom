@@ -80,3 +80,12 @@ export async function listManualGrantAncestors(db: Queryable) {
   SELECT a.id, a.parent_node_id, c.title FROM ancestors a JOIN cards c ON c.id = a.card_id`);
   return result.rows;
 }
+
+export async function permissionSubjectExists(
+  db: Queryable, subject: 'user' | 'key' | 'group', id: string,
+): Promise<boolean> {
+  const tables = { user: 'users', key: 'agents', group: 'groups' } as const;
+  const active = subject === 'group' ? '' : ' AND is_active = TRUE';
+  const result = await db.query(`SELECT id FROM ${tables[subject]} WHERE id = $1${active}`, [id]);
+  return result.rows.length > 0;
+}

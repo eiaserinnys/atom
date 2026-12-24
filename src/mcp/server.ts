@@ -1,3 +1,5 @@
+import { explainDisabledWriteTools } from "./tool-scope.js";
+import { createHistoryQueue, historyDays } from "../services/history/writer.js";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { fileURLToPath } from "url";
@@ -28,6 +30,13 @@ async function main(): Promise<void> {
 
   const agentId = process.env['MCP_AGENT_ID'] ?? 'stdio-agent';
   registerAllTools(server, { agentId, neighbors: null });
+  const days = historyDays();
+  if (days !== undefined) {
+    const onError = (error: unknown) => console.error("History write failed:", error);
+    const history = createHistoryQueue(db, days, onError);
+    explainDisabledWriteTools(server, "write", history);
+    server.server.onclose = () => { void history.close().catch(onError); };
+  }
 
   const transport = new StdioServerTransport();
   await server.connect(transport);

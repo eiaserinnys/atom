@@ -1,3 +1,4 @@
+import { HistoryTab } from "./HistoryTab";
 import { ArrowLeft } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import type { UserRole } from '../../hooks/useAuth';
@@ -15,6 +16,7 @@ const LABEL_KEYS: Record<ConfigTab, string> = {
   agents: 'config.tab_agents',
   users: 'config.tab_users',
   permissions: 'config.tab_permissions',
+  history: 'config.tab_history',
   auth: 'config.tab_auth',
   openai: 'config.tab_openai',
   database: 'config.tab_database',
@@ -63,6 +65,7 @@ export function ConfigTabPanel({
         <UserManagementTab currentUserEmail={currentUserEmail} />
       )}
       {tab === 'permissions' && currentUserRole === 'admin' && <PermissionsTab />}
+      {tab === "history" && currentUserRole === "admin" && <HistoryTab />}
       {tab === 'auth' && currentUserRole === 'admin' && (
         <AuthTab onFooterChange={onAuthFooterChange} />
       )}
