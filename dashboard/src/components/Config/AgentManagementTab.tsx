@@ -145,7 +145,7 @@ export function AgentManagementTab({ currentUserRole, permissionsPage = false, o
           <div className="flex flex-wrap items-end gap-2">
             {permissionsPage && <label className="flex flex-col text-sm text-muted-foreground">
               Tree access
-              <select className={CONFIG_CONTROL_CLASS} value={newAccess}
+              <select aria-label="New key tree access" className={CONFIG_CONTROL_CLASS} value={newAccess}
                 onChange={event => setNewAccess(event.target.value as typeof newAccess)}>
                 <option value="">Choose access</option>
                 <option value="branches">Selected branches</option>

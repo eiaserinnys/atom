@@ -127,7 +127,7 @@ export function PermissionsTab() {
         {admin ? <p className={caption}>Admins always have whole-tree access.</p> : scope && <div className="space-y-2">
           <label className="block">
             <span className={heading}>Tree access</span>
-            <select className={CONFIG_CONTROL_CLASS + ' ml-2'} value={scope} onChange={event => {
+            <select aria-label="Tree access" className={CONFIG_CONTROL_CLASS + ' ml-2'} value={scope} onChange={event => {
               const selected = event.target.value;
               if (selected === 'all' && !window.confirm('Give this account access to the whole tree?')) return;
               void save({ action: 'scope', subject, id, scope: selected, confirm: selected === 'all' });
@@ -155,20 +155,21 @@ export function PermissionsTab() {
             {item.name}
           </label>)}
         </div>}
-        <form onSubmit={event => {
-          event.preventDefault();
-          void save({ action: 'createGroup', name: groupName }).then(saved => { if (saved) setGroupName(''); });
-        }}>
-          {!group && <>
+        {!group && <details>
+          <summary className="cursor-pointer select-none text-sm font-semibold">New group</summary>
+          <form className="mt-2" onSubmit={event => {
+            event.preventDefault();
+            void save({ action: 'createGroup', name: groupName }).then(saved => { if (saved) setGroupName(''); });
+          }}>
             <ConfigField label="New group name" value={groupName} onChange={setGroupName} />
             <ConfigActionButton submit disabled={!groupName.trim()}>Create group</ConfigActionButton>
-          </>}
-        </form>
+          </form>
+        </details>}
       </section>
       <section className="space-y-3">
         <label className="block">
           <span className={heading}>Branch</span>
-          <select className={CONFIG_CONTROL_CLASS + ' mt-1 block w-full'} value={nodeId} onChange={event => {
+          <select aria-label="Branch" className={CONFIG_CONTROL_CLASS + ' mt-1 block w-full'} value={nodeId} onChange={event => {
             setReach(undefined);
             setReachError(false);
             setNodeId(event.target.value);
