@@ -1,3 +1,4 @@
+import { adminRoutes } from "./routes/admin.js";
 import type { createHistoryQueue } from "../services/history/writer.js";
 import { historyRoutes } from "./routes/history.js";
 import { cardRoutes } from "./routes/cards.js";
@@ -57,6 +58,7 @@ export function registerRoutes(app: FastifyInstance, { neighborService, queryNei
   app.register(batchRoutes);
   app.register(configRoutes);
   app.register(permissionsRoutes);
+  app.register(adminRoutes, { prefix: "/api/admin/v1" });
   app.register(historyRoutes);
   app.register(moveRequestRoutes);
   app.register(unfurlRoutes);

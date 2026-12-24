@@ -6,7 +6,7 @@ export interface HistoryEvent {
   kind: "change" | "permission" | "sign_in" | "refused" | "read";
   action: string;
   result: "ok" | "denied";
-  caller?: Pick<BranchCaller, "subject" | "id">;
+  caller?: Pick<BranchCaller, "subject" | "id"> | { subject: "admin_key"; id: string; name: string };
   nodeId?: string | null;
   cardId?: string;
   occurredAt?: string;
@@ -27,14 +27,16 @@ export async function insertHistory(db: Queryable, entries: HistoryEvent[]): Pro
   const values: unknown[] = [];
   const rows = entries.map(({ occurredAt, kind, action, result, caller, nodeId, cardId, detail }) => {
     const row = [randomUUID(), occurredAt ?? new Date().toISOString(), kind, action, result,
-      caller?.subject === "user" ? caller.id : null, caller?.subject === "key" ? caller.id : null, nodeId ?? null];
+      caller?.subject === "user" ? caller.id : null, caller?.subject === "key" || caller?.subject === "admin_key" ? caller.id : null, nodeId ?? null];
     const placeholders = row.map(value => "$" + values.push(value));
     const card = "$" + values.push(cardId ?? null);
     const user = "$" + values.push(caller?.subject === "user" ? caller.id : null);
-    const key = "$" + values.push(caller?.subject === "key" ? caller.id : null);
+    const keyName = caller?.subject === "admin_key"
+      ? "$" + values.push(caller.name)
+      : `(SELECT COALESCE(display_name, agent_id) FROM agents WHERE id = $${values.push(caller?.subject === "key" ? caller.id : null)})`;
     placeholders[7] = `COALESCE(${placeholders[7]}, (SELECT id FROM tree_nodes WHERE card_id = ${card} AND is_symlink = FALSE LIMIT 1))`;
     placeholders.push(`(SELECT COALESCE(display_name, email) FROM users WHERE id = ${user})`,
-      `(SELECT COALESCE(display_name, agent_id) FROM agents WHERE id = ${key})`);
+      keyName);
     placeholders.push("$" + values.push(detail ? JSON.stringify(detail) : null));
     return "(" + placeholders.join(", ") + ")";
   });

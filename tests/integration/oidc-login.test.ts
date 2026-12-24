@@ -5,7 +5,7 @@ import { nodeAccessLevel } from "../../src/services/access/branch-access.js";
 import cookie from '@fastify/cookie';
 import Fastify from 'fastify';
 import { createHash } from 'node:crypto';
-import { exportJWK, generateKeyPair, SignJWT } from 'jose';
+import { createOidcFixture } from './oidc-provider-fixture.js';
 import { authRoutes } from '../../src/api/routes/auth.js';
 import { passwordLoginRoutes } from '../../src/api/routes/password_login.js';
 import { passwordStatusServer } from '../setup/password-status.js';
@@ -34,49 +34,11 @@ it('reports missing OIDC settings and rejects bypass', () => {
 });
 
 it.each(['sqlite', 'postgres'] as const)('validates OIDC responses and UserInfo on %s', async backend => {
-  const keys = await generateKeyPair('RS256');
-  const other = await generateKeyPair('RS256');
-  const jwk = await exportJWK(keys.publicKey);
-  const provider = Fastify();
+  const fixture = await createOidcFixture();
+  const { issuer, provider } = fixture;
   const app = Fastify();
   const original = process.env;
-  let issuer: string;
-  let authorization: URL;
-  let variant = '';
-  let userInfoCalls = 0;
-  provider.get('/.well-known/openid-configuration', () => ({
-    issuer, authorization_endpoint: issuer + '/authorize', token_endpoint: issuer + '/token', jwks_uri: issuer + '/keys', userinfo_endpoint: issuer + '/userinfo',
-  }));
-  provider.get('/userinfo', req => {
-    userInfoCalls++;
-    expect(req.headers.authorization).toBe('Bearer fixture-access');
-    return {
-      sub: variant === 'userinfo_mismatch' ? 'another-person' : 'person',
-      email: variant === 'missing_email' ? undefined : 'person@example.com',
-      name: 'Provider Name',
-      email_verified: variant === 'userinfo_unverified' ? false : undefined,
-    };
-  });
-  provider.get('/keys', () => ({ keys: [{ ...jwk, kid: 'fixture', alg: 'RS256' }] }));
-  provider.addContentTypeParser('application/x-www-form-urlencoded', { parseAs: 'string' }, (_req, body, done) => done(null, body));
-  provider.post('/token', async req => {
-    const body = new URLSearchParams(req.body as string);
-    expect(createHash('sha256').update(body.get('code_verifier')!).digest('base64url'))
-      .toBe(authorization.searchParams.get('code_challenge'));
-    expect(req.headers.authorization).toBe('Basic ' + Buffer.from('atom:fixture').toString('base64'));
-    const id_token = await new SignJWT({
-      email: variant === 'token_unverified' ? 'person@example.com' : undefined,
-      email_verified: variant === 'token_unverified' ? false : undefined,
-      nonce: variant === 'nonce' ? 'wrong' : authorization.searchParams.get('nonce'),
-    })
-      .setIssuer(variant === 'issuer' ? 'https://wrong.example' : issuer)
-      .setAudience(variant === 'audience' ? 'wrong' : 'atom').setSubject('person')
-      .setIssuedAt().setExpirationTime('5m').setProtectedHeader({ alg: 'RS256', kid: 'fixture' })
-      .sign(variant === 'signature' ? other.privateKey : keys.privateKey);
-    return { id_token, access_token: 'fixture-access' };
-  });
   try {
-    issuer = await provider.listen({ host: '127.0.0.1', port: 0 });
     process.env = {
       ...original, HISTORY_DAYS: "7", OIDC_ISSUER: issuer, OIDC_CLIENT_ID: 'atom', OIDC_CLIENT_SECRET: 'fixture',
       OIDC_CALLBACK_URL: 'https://atom.example/api/auth/oidc/callback',
@@ -139,10 +101,11 @@ it.each(['sqlite', 'postgres'] as const)('validates OIDC responses and UserInfo 
       process.env["DASHBOARD_ADMIN_PASSWORD"] = "rotated-fixture-password";
       orch.status.enabled = false;
       expect((await passwordLogin()).statusCode).toBe(403);
-      for (variant of ['state', 'nonce', 'issuer', 'audience', 'signature', 'userinfo_mismatch', 'token_unverified', 'userinfo_unverified', 'missing_email', 'valid']) {
+      for (const variant of ['state', 'nonce', 'issuer', 'audience', 'signature', 'userinfo_mismatch', 'token_unverified', 'userinfo_unverified', 'missing_email', 'valid']) {
+        fixture.variant = variant;
         const start = await app.inject('/api/auth/oidc');
-        authorization = new URL(start.headers.location!);
-        const state = variant === 'state' ? 'wrong' : authorization.searchParams.get('state');
+        fixture.authorization = new URL(start.headers.location!);
+        const state = variant === 'state' ? 'wrong' : fixture.authorization.searchParams.get('state');
         const flow = start.cookies.find(entry => entry.name === 'atom_oidc_flow')!;
         const result = await app.inject({
           url: '/api/auth/oidc/callback?code=fixture&state=' + state,
@@ -170,7 +133,7 @@ it.each(['sqlite', 'postgres'] as const)('validates OIDC responses and UserInfo 
         expect(user?.display_name).toBe('Provider Name');
         delete process.env["DASHBOARD_ADMIN_PASSWORD"];
         expect((await status()).json()).toMatchObject({ authenticated: true });
-        expect(userInfoCalls).toBe(4);
+        expect(fixture.userInfoCalls).toBe(4);
         const publicNode = await branch(db, "Public");
         const privateNode = await branch(db, "Private");
         await db.query("INSERT INTO branch_grants (id, node_id, everyone, level) VALUES ($1, $2, TRUE, 'read')", [randomUUID(), publicNode]);

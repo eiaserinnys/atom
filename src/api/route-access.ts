@@ -23,9 +23,19 @@ const routeRules = {
     "GET /api/config/env", "PUT /api/config/env", "POST /api/config/db-test",
     "POST /api/config/migrate-to-pg",
     "GET /api/config/permissions", "GET /api/config/permissions/branches", "POST /api/config/permissions", "GET /api/config/permissions/reach/:nodeId",
+    "GET /api/config/admin-keys", "POST /api/config/admin-keys", "PATCH /api/config/admin-keys/:id",
     "GET /api/config/history", "GET /api/config/history.csv",
     "GET /api/config/openai", "PUT /api/config/openai/key", "DELETE /api/config/openai/key",
     "GET /api/system/status", "POST /api/system/restart",
+  ],
+  adminKey: [
+    "GET /api/admin/v1/status", "GET /api/admin/v1/nodes",
+    "GET /api/admin/v1/people", "POST /api/admin/v1/people", "PATCH /api/admin/v1/people/:id",
+    "GET /api/admin/v1/groups", "POST /api/admin/v1/groups", "PATCH /api/admin/v1/groups/:id",
+    "DELETE /api/admin/v1/groups/:id", "PUT /api/admin/v1/groups/:id/members/:userId",
+    "GET /api/admin/v1/keys", "POST /api/admin/v1/keys", "PATCH /api/admin/v1/keys/:id",
+    "POST /api/admin/v1/keys/:id/reissue", "GET /api/admin/v1/grants",
+    "PUT /api/admin/v1/grants", "DELETE /api/admin/v1/grants/:id",
   ],
   testOnly: ["DELETE /test/reset"],
   read: [
@@ -59,5 +69,6 @@ export function assertRouteAccessRule({ method, url }: Pick<RouteOptions, "metho
 }
 
 export function isReadRoute(method: string, url: string): boolean {
+  if (method === "GET" && (url.startsWith("/api/admin/v1/") || url === "/api/config/admin-keys")) return true;
   return (routeRules.read as readonly string[]).includes(method + " " + url);
 }

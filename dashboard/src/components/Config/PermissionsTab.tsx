@@ -1,13 +1,14 @@
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { request, requestVoid } from '../../api/request';
+import { AdminKeysSection } from "./AdminKeysSection";
 import { AgentManagementTab } from "./AgentManagementTab";
 import { ConfigActionButton, ConfigField, CONFIG_CONTROL_CLASS } from './ConfigFields';
 
-type Person = { id: string; name: string; email: string; role: string; access_scope: string };
-type Key = { id: string; name: string; agent_id: string; scope: string; access_scope: string };
+type Person = { id: string; name: string; email: string; role: string; access_scope: string; api_managed: boolean };
+type Key = { id: string; name: string; agent_id: string; scope: string; access_scope: string; api_managed: boolean };
 type Group = { id: string; name: string };
-type Grant = { id: string; node_id: string; user_id: string | null; key_id: string | null; group_id: string | null; everyone: boolean; level: string };
+type Grant = { id: string; node_id: string; user_id: string | null; key_id: string | null; group_id: string | null; everyone: boolean; level: string; source: "manual" | "api" };
 type Branch = { id: string; title: string; parent_node_id: string | null };
 type Data = {
   people: Person[]; keys: Key[]; groups: Group[]; grants: Grant[]; branches: Branch[];
@@ -174,6 +175,7 @@ export function PermissionsTab() {
       <p>{error}</p>
       <ConfigActionButton tone="secondary" onClick={() => { setError(''); setRevision(value => value + 1); }}>{t('permissions.reload')}</ConfigActionButton>
     </div>}
+    <AdminKeysSection />
     <details>
       <summary className="cursor-pointer select-none text-sm font-semibold">{t('permissions.create_key')}</summary>
       <div className="mt-3">
@@ -195,6 +197,7 @@ export function PermissionsTab() {
             <optgroup label={t('permissions.groups')}>{data?.groups.map(item => <option key={item.id} value={'group:' + item.id}>{item.name}</option>)}</optgroup>
           </select>
         </label>
+        {(person?.api_managed || key?.api_managed) && <p className={caption}>{t('permissions.manual_takeback')}</p>}
         {admin ? <p className={caption}>{t('permissions.admin_access')}</p> : scope && <div className="space-y-2">
           <label className="block">
             <span className={heading}>{t('permissions.tree_access')}</span>
@@ -246,23 +249,21 @@ export function PermissionsTab() {
             setSelectedPath(path);
           }} />}
         </div>
-        {!admin && scope !== 'all' && <>
-          <p className={caption}>{t('permissions.precedence')}</p>
-          <ul className="space-y-2">
-            {grants.map(grant => <li className="flex flex-wrap items-center justify-between gap-2 break-all" key={grant.id}>
-              <span>{paths.get(grant.node_id)} · {levels[grant.level]}</span>
-              <ConfigActionButton tone="secondary" onClick={() => void save({ action: 'grant', subject, id, nodeId: grant.node_id, level: null })}>{t('permissions.remove')}</ConfigActionButton>
-            </li>)}
-          </ul>
-          <div className="flex flex-wrap gap-2">
-            <select aria-label={t('permissions.grant_level')} className={CONFIG_CONTROL_CLASS} value={level} onChange={event => setLevel(event.target.value)}>
-              <option value="read">{t('permissions.read')}</option>
-              {subject !== 'everyone' && <option value="write">{t('permissions.write')}</option>}
-              <option value="none">{t('permissions.no_access')}</option>
-            </select>
-            <ConfigActionButton disabled={!nodeId} onClick={() => void save({ action: 'grant', subject, id, nodeId, level })}>{t('permissions.save_grant')}</ConfigActionButton>
-          </div>
-        </>}
+        {(!admin && scope !== 'all' || grants.length > 0) && <p className={caption}>{t('permissions.precedence')}</p>}
+        <ul className="space-y-2">
+          {grants.map(grant => <li className="flex flex-wrap items-center justify-between gap-2 break-all" key={grant.id}>
+            <span>{paths.get(grant.node_id)} · {levels[grant.level]} · {t(grant.source === 'api' ? 'permissions.grant_api' : 'permissions.grant_manual')}</span>
+            {grant.source !== 'api' && <ConfigActionButton tone="secondary" onClick={() => void save({ action: 'grant', subject, id, nodeId: grant.node_id, level: null })}>{t('permissions.remove')}</ConfigActionButton>}
+          </li>)}
+        </ul>
+        {!admin && scope !== 'all' && <div className="flex flex-wrap gap-2">
+          <select aria-label={t('permissions.grant_level')} className={CONFIG_CONTROL_CLASS} value={level} onChange={event => setLevel(event.target.value)}>
+            <option value="read">{t('permissions.read')}</option>
+            {subject !== 'everyone' && <option value="write">{t('permissions.write')}</option>}
+            <option value="none">{t('permissions.no_access')}</option>
+          </select>
+          <ConfigActionButton disabled={!nodeId} onClick={() => void save({ action: 'grant', subject, id, nodeId, level })}>{t('permissions.save_grant')}</ConfigActionButton>
+        </div>}
       </section>
     </fieldset>
     {nodeId && <section aria-label={t('permissions.reach_heading')} className="space-y-2">

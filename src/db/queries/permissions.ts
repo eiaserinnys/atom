@@ -4,12 +4,12 @@ import type { AccessLevel, BranchCaller } from '../../services/access/branch-acc
 export async function listPermissionSubjects(db: Queryable) {
   const [people, keys, groups, members, grants] = await Promise.all([
     db.query<{ id: string; name: string; email: string; role: string; access_scope: BranchCaller['accessScope'] }>(
-      "SELECT id, COALESCE(display_name, email) AS name, email, role, access_scope FROM users WHERE is_active = TRUE ORDER BY name"),
+      "SELECT id, COALESCE(display_name, email) AS name, email, role, access_scope, api_managed FROM users WHERE is_active = TRUE ORDER BY name"),
     db.query<{ id: string; name: string; agent_id: string; scope: string; access_scope: BranchCaller['accessScope'] }>(
-      "SELECT id, COALESCE(display_name, agent_id) AS name, agent_id, scope, access_scope FROM agents WHERE is_active = TRUE ORDER BY name"),
+      "SELECT id, COALESCE(display_name, agent_id) AS name, agent_id, scope, access_scope, api_managed FROM agents WHERE is_active = TRUE ORDER BY name"),
     db.query<{ id: string; name: string }>("SELECT id, name FROM groups ORDER BY name"),
     db.query<{ group_id: string; user_id: string }>("SELECT group_id, user_id FROM group_members"),
-    db.query("SELECT * FROM branch_grants WHERE source = 'manual'"),
+    db.query("SELECT * FROM branch_grants ORDER BY id"),
   ]);
   return { people: people.rows, keys: keys.rows, groups: groups.rows, members: members.rows, grants: grants.rows };
 }
@@ -24,26 +24,27 @@ export async function setAccessScope(db: Queryable, subject: BranchCaller['subje
   return result.rows.length > 0;
 }
 
-export async function writeManualGrant(
+export async function writeBranchGrant(
   db: Queryable,
   nodeId: string,
   subject: 'user' | 'key' | 'group' | 'everyone',
   subjectId: string | undefined,
   level: AccessLevel | null,
+  source: "manual" | "api",
 ) {
   const column = subject === 'everyone' ? 'everyone' : `${subject}_id`;
   const subjectValue = subject === 'everyone' ? true : subjectId;
   if (level === null) {
-    await db.query(`DELETE FROM branch_grants WHERE node_id = $1 AND ${column} = $2 AND source = 'manual'`, [nodeId, subjectValue]);
+    await db.query(`DELETE FROM branch_grants WHERE node_id = $1 AND ${column} = $2 AND source = $3`, [nodeId, subjectValue, source]);
     return;
   }
   const indexColumns = subject === 'everyone' ? 'node_id, source' : `node_id, ${column}, source`;
   const predicate = subject === 'everyone' ? 'everyone' : `${column} IS NOT NULL`;
   await db.query(
     `INSERT INTO branch_grants (id, node_id, ${column}, level, source)
-     VALUES ($1, $2, $3, $4, 'manual')
+     VALUES ($1, $2, $3, $4, $5)
      ON CONFLICT (${indexColumns}) WHERE ${predicate} DO UPDATE SET level = EXCLUDED.level`,
-    [crypto.randomUUID(), nodeId, subjectValue, level],
+    [crypto.randomUUID(), nodeId, subjectValue, level, source],
   );
 }
 
@@ -67,11 +68,11 @@ export async function permissionBranchExists(db: Queryable, nodeId: string) {
   return result.rows.length > 0;
 }
 
-export async function listManualGrantAncestors(db: Queryable) {
+export async function listGrantAncestors(db: Queryable) {
   const result = await db.query<Branch>(`WITH RECURSIVE ancestors AS (
     SELECT n.id, n.parent_node_id, n.card_id
     FROM tree_nodes n
-    WHERE n.is_symlink = FALSE AND n.id IN (SELECT node_id FROM branch_grants WHERE source = 'manual')
+    WHERE n.is_symlink = FALSE AND n.id IN (SELECT node_id FROM branch_grants)
     UNION
     SELECT n.id, n.parent_node_id, n.card_id
     FROM ancestors a JOIN tree_nodes n ON n.id = a.parent_node_id

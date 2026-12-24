@@ -31,7 +31,7 @@ export function registerHistory(app: FastifyInstance, db: DatabaseAdapter) {
     const card = params?.cardId ?? (action === "/cards/:id" ? params?.id : undefined);
     queue.enqueue({
       kind, action: req.method + " " + action, result: denied ? "denied" : "ok",
-      caller: req.mutationCaller, nodeId: isUuid(node) ? node : undefined,
+      caller: req.adminKey ? { subject: "admin_key", ...req.adminKey } : req.mutationCaller, nodeId: isUuid(node) ? node : undefined,
       cardId: isUuid(card) ? card : undefined,
     }, [params, query, body]);
   });

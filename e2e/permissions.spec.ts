@@ -45,7 +45,7 @@ test('manages branch permissions in Settings', async ({ page, request }, info) =
   await subject.selectOption('key:' + id);
   await expect(panel.getByLabel('Tree access', { exact: true })).toHaveValue('branches');
   await expect(panel.getByText('No branch access.', { exact: false })).toBeVisible();
-  await expect(panel.getByText('Agent instructions / Nested instructions · No access', { exact: true })).toBeVisible();
+  await expect(panel.getByText('Agent instructions / Nested instructions · No access · Manual', { exact: true })).toBeVisible();
   await shot('saved-grant-before-expansion.png');
 
   await expect(panel.getByRole('radio', { name: 'Agent instructions', exact: true })).toBeVisible();
@@ -56,7 +56,7 @@ test('manages branch permissions in Settings', async ({ page, request }, info) =
   await panel.getByRole('radio', { name: 'Nested instructions' }).check();
   expect([...new Set(childRequests)]).toEqual([branch.node_id]);
   await panel.getByRole('button', { name: 'Save grant' }).click();
-  await expect(panel.getByText('Agent instructions / Nested instructions · Read', { exact: true })).toBeVisible();
+  await expect(panel.getByText('Agent instructions / Nested instructions · Read · Manual', { exact: true })).toBeVisible();
   await expect(panel.getByText(keyName + ' (' + agentId + ') · Key · Read', { exact: true })).toBeVisible();
   await shot('limited-key-and-branch-access.png');
   await panel.getByRole("region", { name: "Who can reach this branch" }).scrollIntoViewIfNeeded();

@@ -1,8 +1,11 @@
+import { changeAdminKey, createAdminKey, listAdminKeys } from "../../db/queries/admin-keys.js";
+import { lockActiveAdminChanges } from "../../db/queries/users.js";
+import { permissionMutation } from "../../services/history/writer.js";
 import { recordPermission } from "../../services/history/writer.js";
 import type { FastifyPluginAsync } from 'fastify';
 import { z } from 'zod';
 import { getDb } from '../../db/client.js';
-import { listManualGrantAncestors, listPermissionBranches, listPermissionSubjects, permissionBranchExists, permissionSubjectExists, setAccessScope, writeManualGrant } from '../../db/queries/permissions.js';
+import { listGrantAncestors, listPermissionBranches, listPermissionSubjects, permissionBranchExists, permissionSubjectExists, setAccessScope, writeBranchGrant } from '../../db/queries/permissions.js';
 import { explainNodeAccess } from '../../services/access/branch-access.js';
 import { requireRole } from '../config/policy.js';
 import { closePermissionEventConnections } from './events.js';
@@ -26,9 +29,35 @@ export const permissionsRoutes: FastifyPluginAsync = async (app) => {
     requireRole(req, reply, 'admin');
   });
 
+  app.get('/api/config/admin-keys', async (req, reply) => {
+    if (req.jwtUser?.id === 'bypass') return reply.code(401).send({ error: 'Admin sign-in required' });
+    return listAdminKeys(getDb());
+  });
+  app.post('/api/config/admin-keys', async (req, reply) => {
+    if (req.jwtUser?.id === 'bypass') return reply.code(401).send({ error: 'Admin sign-in required' });
+    const input = z.object({ name }).strict().safeParse(req.body);
+    if (!input.success) return reply.code(400).send({ error: 'Invalid key name' });
+    const key = await permissionMutation(getDb(), 'create_admin_key', req.mutationCaller,
+      tx => createAdminKey(tx, input.data.name, req.jwtUser!.id),
+      key => ({ id: key.id, name: key.name }));
+    return reply.header('Cache-Control', 'no-store').code(201).send(key);
+  });
+  app.patch('/api/config/admin-keys/:id', async (req, reply) => {
+    if (req.jwtUser?.id === 'bypass') return reply.code(401).send({ error: 'Admin sign-in required' });
+    const target = z.object({ id }).safeParse(req.params);
+    const input = z.object({ name: name.optional(), is_active: z.literal(false).optional() }).strict()
+      .refine(change => Object.keys(change).length > 0).safeParse(req.body);
+    if (!input.success || !target.success) return reply.code(400).send({ error: 'Invalid key change' });
+    const key = await permissionMutation(getDb(), 'change_admin_key', req.mutationCaller,
+      tx => changeAdminKey(tx, target.data.id, input.data),
+      key => ({ id: key.id, ...input.data }));
+    if (!key) return reply.code(404).send({ error: 'Admin key not found' });
+    return key;
+  });
+
   app.get('/api/config/permissions', async () => {
     const db = getDb();
-    const [subjects, branches] = await Promise.all([listPermissionSubjects(db), listManualGrantAncestors(db)]);
+    const [subjects, branches] = await Promise.all([listPermissionSubjects(db), listGrantAncestors(db)]);
     return { ...subjects, branches };
   });
 
@@ -70,7 +99,9 @@ export const permissionsRoutes: FastifyPluginAsync = async (app) => {
     const detail: Record<string, unknown> = values;
     delete detail.confirm;
     const disconnect: Array<string | undefined> = [];
-    const failure = await getDb().transaction(async db => {
+    const database = getDb();
+    const failure = await database.transaction(async db => {
+      await lockActiveAdminChanges(database, db);
       switch (input.action) {
         case 'scope':
           if (input.scope === 'all' && input.confirm !== true) {
@@ -90,7 +121,7 @@ export const permissionsRoutes: FastifyPluginAsync = async (app) => {
               (input.subject !== 'everyone' && !await permissionSubjectExists(db, input.subject, input.id!))) {
             return { status: 404, error: 'Branch or subject not found' };
           }
-          await writeManualGrant(db, input.nodeId, input.subject, input.id, input.level);
+          await writeBranchGrant(db, input.nodeId, input.subject, input.id, input.level, "manual");
           if (input.subject === 'user') disconnect.push(input.id);
           if (input.subject === 'everyone') disconnect.push(undefined);
           if (input.subject === 'group') {
