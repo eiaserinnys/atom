@@ -13,6 +13,8 @@ const READ_ONLY_POST_ROUTES = [
   '/tree/:nodeId/compile/sections',
   '/search/evaluate',
   '/search/expand',
+  '/move-requests',
+  '/move-requests/:id/:action',
 ];
 
 /**

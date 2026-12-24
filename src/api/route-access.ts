@@ -43,6 +43,7 @@ const routeRules = {
   writeAtHome: ["PUT /cards/:id", "PATCH /api/cards/:cardId", "PATCH /tree/:nodeId"],
   deleteBranch: ["DELETE /cards/:id", "DELETE /tree/:nodeId"],
   moveBranch: ["PUT /tree/:nodeId/move"],
+  moveRequests: ["GET /move-requests", "POST /move-requests", "POST /api/tree/move-requests", "POST /api/tree/move-requests/:id/cancel", "POST /move-requests/:id/:action"],
   linkAtParent: ["POST /tree/symlink"],
   batch: ["POST /batch"],
   dispatchMcp: ["POST /mcp"],

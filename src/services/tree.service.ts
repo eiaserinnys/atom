@@ -388,20 +388,23 @@ export async function moveNode(
     return { oldNode, effectiveParent, node, warnings };
   });
   if (!moved) return { node: null, warnings: [] };
-  const { oldNode, effectiveParent, node, warnings } = moved;
-  if (node) {
-    eventBus.emit("atom:event", {
-      type: "node:moved",
-      nodeId,
-      oldParentNodeId: oldNode.parent_node_id,
-      newParentNodeId: effectiveParent,
-      node: await toTreeNodeWithCard(db, node),
-      affectedNodes: await selectChildrenWithCards(db, effectiveParent),
-      actor: null,
-    });
-  }
+  const { oldNode, node, warnings } = moved;
+  if (node) await emitNodeMoved(node, oldNode.parent_node_id);
 
   return { node, warnings };
+}
+
+export async function emitNodeMoved(node: TreeNode, oldParentNodeId: string | null): Promise<void> {
+  const db = getDb();
+  eventBus.emit("atom:event", {
+    type: "node:moved",
+    nodeId: node.id,
+    oldParentNodeId,
+    newParentNodeId: node.parent_node_id,
+    node: await toTreeNodeWithCard(db, node),
+    affectedNodes: await selectChildrenWithCards(db, node.parent_node_id),
+    actor: null,
+  });
 }
 
 /**

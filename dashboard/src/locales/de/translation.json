@@ -336,5 +336,38 @@
     "password_save_failed": "Das Passwort konnte nicht gespeichert werden. Bitte versuchen Sie es erneut.",
     "password_same": "Das neue Passwort entspricht dem aktuellen. Bitte geben Sie ein anderes Passwort ein.",
     "password_session_lost": "Die Anmeldung wurde beendet. Laden Sie die Seite neu und melden Sie sich erneut an."
+  },
+  "move_requests": {
+    "title": "Verschiebeanfragen",
+    "ask": "Verschieben anfragen",
+    "choose": "Wähle ein Ziel. Nach der Genehmigung gelten dessen Zugriffsrechte.",
+    "send": "Anfrage senden",
+    "loading": "Anfragen werden geladen",
+    "retry": "Anfragen konnten nicht geladen werden. Erneut versuchen",
+    "empty": "Keine Verschiebeanfragen.",
+    "source_unavailable": "Karte nicht verfügbar",
+    "original": "Ursprünglicher Ort",
+    "destination_unavailable": "Ziel nicht verfügbar",
+    "route": "Von {{from}} nach {{to}}",
+    "requester": "Angefragt von {{name}}",
+    "access_hint": "Es gelten die Zugriffsrechte des Ziels.",
+    "approve": "Genehmigen",
+    "reject": "Ablehnen",
+    "cancel": "Anfrage abbrechen",
+    "status": {
+      "pending": "Ausstehend",
+      "approved": "Genehmigt",
+      "rejected": "Abgelehnt",
+      "cancelled": "Abgebrochen",
+      "closed": "Geschlossen"
+    },
+    "reasons": {
+      "destination_deleted": "Das Ziel existiert nicht mehr",
+      "source_deleted": "Der ursprüngliche Ort der Karte existiert nicht mehr",
+      "branch_changed": "Der angefragte Zweig wurde geändert",
+      "destination_inside_branch": "Das Ziel liegt jetzt im angefragten Zweig",
+      "creator_changed": "Die Erstellerregel für den Zweig ist nicht mehr erfüllt",
+      "unknown": "Die Anfrage wurde geschlossen."
+    }
   }
 }

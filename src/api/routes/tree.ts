@@ -1,4 +1,5 @@
 import { withNodeAccess } from "./node-access-payload.js";
+import { withMoveRequestHint } from "../../services/move-request.service.js";
 import { writableCardIds } from "../../services/access/branch-access.js";
 import { getDb } from "../../db/client.js";
 import { readDatabase } from "../../services/access/read-database.js";
@@ -232,7 +233,9 @@ export async function treeRoutes(app: FastifyInstance): Promise<void> {
         before: body["before"] as string | undefined,
         after: body["after"] as string | undefined,
         to: body["to"] as "start" | "end" | undefined,
-      }, req.mutationCaller);
+      }, req.mutationCaller).catch(async (error) => {
+        throw await withMoveRequestHint(error, req.params.nodeId, req.mutationCaller);
+      });
       if (!moved) throw await nodeNotFound(req.params.nodeId);
       if (warnings.length > 0) return { ...moved, _warnings: warnings };
       return moved;

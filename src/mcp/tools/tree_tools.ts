@@ -1,4 +1,5 @@
 import { getDb } from "../../db/client.js";
+import { requestNodeMove, withMoveRequestHint } from "../../services/move-request.service.js";
 import { readDatabase } from "../../services/access/read-database.js";
 import type { BranchCaller } from "../../services/access/branch-access.js";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
@@ -115,6 +116,17 @@ export function registerTreeTools(server: McpServer, scope: AgentScope = "write"
     }
   );
 
+  server.tool(
+    "request_node_move",
+    "Ask a person with destination write access to move a branch whose cards you created.",
+    { node_id: uuidSchema, destination_node_id: uuidSchema },
+    async ({ node_id, destination_node_id }) => {
+      if (!mutationCaller) throw new Error("A named Atom person or API key is required");
+      const request = await requestNodeMove(node_id, destination_node_id, mutationCaller);
+      return { content: [{ type: "text", text: JSON.stringify(request) }] };
+    },
+  );
+
   // move_node
   server.tool(
     "move_node",
@@ -156,7 +168,7 @@ export function registerTreeTools(server: McpServer, scope: AgentScope = "write"
           : moved;
         return { content: [{ type: "text", text: JSON.stringify(response) }] };
       } catch (error) {
-        if (!(error instanceof TreeCycleError)) throw error;
+        if (!(error instanceof TreeCycleError)) throw await withMoveRequestHint(error, node_id, mutationCaller);
         return {
           content: [{ type: "text", text: JSON.stringify({ error: { code: error.code, message: error.message } }) }],
           isError: true,

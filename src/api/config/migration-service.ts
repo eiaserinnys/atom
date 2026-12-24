@@ -31,7 +31,7 @@ const permissionColumns = {
   branch_grants: ['id', 'node_id', 'user_id', 'group_id', 'key_id', 'everyone', 'level', 'source'],
   user_identities: ['issuer', 'subject', 'user_id', 'confirmed'],
   move_requests: ['id', 'node_id', 'destination_parent_node_id', 'requested_by_user_id',
-    'requested_by_key_id', 'status', 'decided_by_user_id', 'created_at', 'decided_at'],
+    'requested_by_key_id', 'status', 'decided_by_user_id', 'created_at', 'decided_at', 'branch_snapshot', 'reason'],
   history_entries: ['id', 'occurred_at', 'kind', 'action', 'result', 'user_id', 'user_name',
     'key_id', 'key_name', 'node_id', 'detail'],
 } as const;

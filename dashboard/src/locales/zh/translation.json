@@ -542,5 +542,38 @@
     "running": "生成中",
     "saved": "已保存",
     "saved_at": "保存时间"
+  },
+  "move_requests": {
+    "title": "移动请求",
+    "ask": "请求移动",
+    "choose": "请选择目标位置。批准后将采用目标位置的访问权限。",
+    "send": "发送请求",
+    "loading": "正在加载移动请求",
+    "retry": "无法加载请求。重试",
+    "empty": "没有移动请求。",
+    "source_unavailable": "卡片不可用",
+    "original": "原位置",
+    "destination_unavailable": "目标位置不可用",
+    "route": "从 {{from}} 移动到 {{to}}",
+    "requester": "请求者 {{name}}",
+    "access_hint": "访问权限将遵循目标位置的设置。",
+    "approve": "批准",
+    "reject": "拒绝",
+    "cancel": "取消请求",
+    "status": {
+      "pending": "待处理",
+      "approved": "已批准",
+      "rejected": "已拒绝",
+      "cancelled": "已取消",
+      "closed": "已关闭"
+    },
+    "reasons": {
+      "destination_deleted": "目标位置已不存在",
+      "source_deleted": "卡片的原位置已不存在",
+      "branch_changed": "请求移动的分支已更改",
+      "destination_inside_branch": "目标位置现在位于请求移动的分支内",
+      "creator_changed": "分支不再符合创建者规则",
+      "unknown": "请求已关闭。"
+    }
   }
 }
