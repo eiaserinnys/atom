@@ -1,3 +1,4 @@
+import { configRoutes } from "../../src/api/routes/config.js";
 import cookie from "@fastify/cookie";
 import bcrypt from "bcryptjs";
 import Fastify from "fastify";
@@ -54,6 +55,7 @@ describe.each(["postgres", "sqlite"] as const)("Atom history on %s", backend => 
         app.register(treeRoutes);
         app.register(batchRoutes);
         app.register(historyRoutes);
+        app.register(configRoutes);
         app.register(permissionsRoutes);
         app.register(searchRoutes);
         app.register(mcpRoutes, { history: queue, neighborService: {
@@ -127,6 +129,19 @@ describe.each(["postgres", "sqlite"] as const)("Atom history on %s", backend => 
           expect((await db.query("SELECT action FROM history_entries WHERE kind = 'permission' ORDER BY action")).rows)
             .toEqual([{ action: "createGroup" }, { action: "grant" }, { action: "scope" }]);
 
+          const issuer = "https://history-fixture.example";
+          for (const [subject, confirm] of [["fixture-confirm", true], ["fixture-reject", false]] as const) {
+            await db.query("INSERT INTO user_identities (issuer, subject, user_id, confirmed) VALUES ($1, $2, $3, FALSE)",
+              [issuer, subject, admin.id]);
+            const decision = { issuer, subject, confirm };
+            expect((await rest("POST", "/api/config/oidc-links", decision)).statusCode).toBe(200);
+            expect((await rest("POST", "/api/config/oidc-links", decision)).statusCode).toBe(404);
+          }
+          expect((await db.query("SELECT action, user_id FROM history_entries WHERE action IN ('confirm_account_link', 'reject_account_link') ORDER BY action")).rows).toEqual([
+            { action: "confirm_account_link", user_id: admin.id },
+            { action: "reject_account_link", user_id: admin.id },
+          ]);
+
           const beforeDenied = await db.query("SELECT id FROM history_entries WHERE kind = 'change'");
           const deniedBatch = await app.inject({
             method: "POST", url: "/mcp",
@@ -164,7 +179,7 @@ describe.each(["postgres", "sqlite"] as const)("Atom history on %s", backend => 
             expect.objectContaining({ kind: "sign_in", user_id: admin.id }),
             expect.objectContaining({ kind: "refused", result: "denied" }),
           ]));
-          expect(JSON.stringify(all)).not.toMatch(/privatequinby|Private card title|another secret|local-history-agent-key|expired|rolled_back/);
+          expect(JSON.stringify(all)).not.toMatch(/privatequinby|Private card title|another secret|local-history-agent-key|expired|rolled_back|history-fixture.example|fixture-confirm|fixture-reject/);
 
           const query = "?kind=read&node=" + root + "&subject=user:" + admin.id;
           const list = (await rest("GET", "/api/config/history" + query)).json().entries;

@@ -1,3 +1,4 @@
+import { recordPermission } from "../../services/history/writer.js";
 import type { DatabaseAdapter, Queryable } from '../adapter.js';
 import { deserializeBoolean } from '../utils.js';
 
@@ -179,11 +180,18 @@ export async function signInWithIdentity(db: DatabaseAdapter, identity: {
         'INSERT INTO user_identities (issuer, subject, user_id, confirmed) VALUES ($1, $2, $3, TRUE)',
         [issuer, subject, user.id],
       );
+      await recordPermission(tx, "provision_oidc_account", { subject: "user", id: user.id });
     }
     if (!user.is_active) return 'deactivated' as const;
-    if (admin === true && user.role !== 'admin') return (await updateUserRole(tx, user.id, 'admin'))!;
+    if (admin === true && user.role !== 'admin') {
+      const updated = (await updateUserRole(tx, user.id, 'admin'))!;
+      await recordPermission(tx, "update_oidc_role", { subject: "user", id: user.id });
+      return updated;
+    }
     if (admin === false && user.role === 'admin' && await countAdmins(tx) > 1) {
-      return (await updateUserRole(tx, user.id, 'viewer'))!;
+      const updated = (await updateUserRole(tx, user.id, 'viewer'))!;
+      await recordPermission(tx, "update_oidc_role", { subject: "user", id: user.id });
+      return updated;
     }
     return user;
   });

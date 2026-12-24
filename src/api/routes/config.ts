@@ -112,11 +112,15 @@ export const configRoutes: FastifyPluginAsync = async (app) => {
     if (typeof issuer !== 'string' || typeof subject !== 'string' || typeof confirm !== 'boolean') {
       return reply.code(400).send({ error: 'Invalid link decision' });
     }
-    const result = await getDb().query(confirm
-      ? 'UPDATE user_identities SET confirmed = TRUE WHERE issuer = $1 AND subject = $2 AND confirmed = FALSE'
-      : 'DELETE FROM user_identities WHERE issuer = $1 AND subject = $2 AND confirmed = FALSE',
-    [issuer, subject]);
-    return result.rowCount ? reply.send({ ok: true }) : reply.code(404).send({ error: 'Pending link not found' });
+    const changed = await permissionMutation(getDb(), confirm ? "confirm_account_link" : "reject_account_link",
+      req.mutationCaller, async tx => {
+        const result = await tx.query(confirm
+          ? 'UPDATE user_identities SET confirmed = TRUE WHERE issuer = $1 AND subject = $2 AND confirmed = FALSE'
+          : 'DELETE FROM user_identities WHERE issuer = $1 AND subject = $2 AND confirmed = FALSE',
+        [issuer, subject]);
+        return result.rowCount ? true : null;
+      });
+    return changed ? reply.send({ ok: true }) : reply.code(404).send({ error: 'Pending link not found' });
   });
 
   // POST /api/config/users — create user (admin only)

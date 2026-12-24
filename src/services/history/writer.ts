@@ -101,7 +101,7 @@ export function createHistoryQueue(db: DatabaseAdapter, days: number, onError: (
 }
 
 export async function recordPermission(
-  tx: Queryable, action: string, caller?: BranchCaller, nodeId?: string,
+  tx: Queryable, action: string, caller?: HistoryEvent["caller"], nodeId?: string,
 ): Promise<void> {
   if (historyDays() === undefined) return;
   await insertHistory(tx, [{ kind: "permission", action, caller, nodeId, result: "ok" }]);

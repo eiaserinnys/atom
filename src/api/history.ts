@@ -7,6 +7,7 @@ import { isReadRoute } from "./route-access.js";
 const loginRoutes = new Set([
   "/api/auth/password-login", "/api/auth/service-login",
   "/api/auth/google/callback", "/api/auth/slack/callback",
+  "/api/auth/oidc/callback",
 ]);
 
 export function registerHistory(app: FastifyInstance, db: DatabaseAdapter) {
