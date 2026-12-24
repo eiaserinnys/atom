@@ -8,9 +8,11 @@ import { ConfigActionButton, ConfigField, CONFIG_CONTROL_CLASS } from './ConfigF
 
 interface Props {
   currentUserRole: UserRole;
+  permissionsPage?: boolean;
+  onCreated?: () => void;
 }
 
-export function AgentManagementTab({ currentUserRole }: Props) {
+export function AgentManagementTab({ currentUserRole, permissionsPage = false, onCreated }: Props) {
   const { t } = useTranslation();
   const {
     agents,
@@ -26,6 +28,7 @@ export function AgentManagementTab({ currentUserRole }: Props) {
   const [newAgentId, setNewAgentId] = useState('');
   const [newDisplayName, setNewDisplayName] = useState('');
   const [newScope, setNewScope] = useState<AgentScope>('read');
+  const [newAccess, setNewAccess] = useState<'' | 'all' | 'branches'>('');
   const [createError, setCreateError] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
   const [reissueErrors, setReissueErrors] = useState<Record<string, string>>({});
@@ -42,6 +45,7 @@ export function AgentManagementTab({ currentUserRole }: Props) {
       setCreateError(t('agents.agent_id_required'));
       return;
     }
+    if (permissionsPage && !newAccess) return;
     setCreating(true);
     setCreateError(null);
     try {
@@ -49,10 +53,13 @@ export function AgentManagementTab({ currentUserRole }: Props) {
         agent_id: newAgentId.trim(),
         display_name: newDisplayName.trim() || undefined,
         scope: newScope,
+        ...(newAccess ? { access_scope: newAccess } : {}),
       });
       setNewAgentId('');
       setNewDisplayName('');
       setNewScope('read');
+      setNewAccess('');
+      onCreated?.();
     } catch (e: unknown) {
       setCreateError(describeApiError(e, t));
     } finally {
@@ -136,6 +143,15 @@ export function AgentManagementTab({ currentUserRole }: Props) {
             onChange={setNewDisplayName}
           />
           <div className="flex flex-wrap items-end gap-2">
+            {permissionsPage && <label className="flex flex-col text-sm text-muted-foreground">
+              {t('permissions.tree_access')}
+              <select aria-label={t('permissions.new_key_tree_access')} className={CONFIG_CONTROL_CLASS} value={newAccess}
+                onChange={event => setNewAccess(event.target.value as typeof newAccess)}>
+                <option value="">{t('permissions.choose_access')}</option>
+                <option value="branches">{t('permissions.selected_branches')}</option>
+                <option value="all">{t('permissions.whole_tree')}</option>
+              </select>
+            </label>}
             <div className="flex flex-col">
               <label htmlFor="new-agent-scope" className="mb-1 block text-[13px] text-muted-foreground">
                 {t('agents.scope_label')}
@@ -151,7 +167,7 @@ export function AgentManagementTab({ currentUserRole }: Props) {
                 <option value="write">{t('agents.scope_write')}</option>
               </select>
             </div>
-            <ConfigActionButton onClick={handleCreate} disabled={creating}>
+            <ConfigActionButton onClick={handleCreate} disabled={creating || (permissionsPage && !newAccess)}>
               {creating ? t('agents.creating') : t('agents.generate_btn')}
             </ConfigActionButton>
           </div>
@@ -161,7 +177,7 @@ export function AgentManagementTab({ currentUserRole }: Props) {
         </section>
       )}
 
-      <section>
+      {!permissionsPage && <section>
         {canManageAgents && (
           <h3 className="mb-3 text-sm font-semibold text-foreground">
             {t('agents.list_section')}
@@ -232,7 +248,7 @@ export function AgentManagementTab({ currentUserRole }: Props) {
             </div>
           ))}
         </div>
-      </section>
+      </section>}
     </div>
   );
 }

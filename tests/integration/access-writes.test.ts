@@ -73,9 +73,13 @@ describe.each(["postgres", "sqlite"] as const)("branch writes on %s", (backend) 
           };
 
           await db.query("UPDATE users SET role = 'admin' WHERE id = $1", [user.id]);
+          const adminRoot = await rest("POST", "/cards", { title: "Admin root", card_type: "knowledge" });
+          expect(adminRoot.statusCode).toBe(201);
+          expect((await rest("GET", "/tree")).json()).toEqual([expect.objectContaining({ id: adminRoot.json().node_id })]);
+          expect((await rest("DELETE", `/cards/${adminRoot.json().id}`)).statusCode).toBe(204);
+          await db.query("UPDATE users SET role = 'editor' WHERE id = $1", [user.id]);
           expect((await rest("GET", "/tree")).json()).toEqual([]);
           expect((await rest("POST", "/cards", { title: "Forbidden at root", card_type: "knowledge" })).statusCode).toBe(403);
-          await db.query("UPDATE users SET role = 'editor' WHERE id = $1", [user.id]);
 
           for (const transport of ["REST", "MCP"] as const) {
             const run = async (

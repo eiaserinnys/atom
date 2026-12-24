@@ -175,11 +175,12 @@ export const configRoutes: FastifyPluginAsync = async (app) => {
   });
 
   // POST /api/config/agents — create agent (admin only), returns secret once
-  app.post<{ Body: { agent_id: string; display_name?: string; scope?: AgentScope } }>(
+  app.post<{ Body: { agent_id: string; display_name?: string; scope?: AgentScope; access_scope?: 'all' | 'branches' } }>(
     '/api/config/agents',
     async (req, reply) => {
       if (!requireRole(req, reply, 'admin')) return;
-      const { agent_id, display_name, scope } = req.body;
+      const { agent_id, display_name, scope, access_scope = 'all' } = req.body;
+      if (access_scope !== 'all' && access_scope !== 'branches') return reply.code(400).send({ error: 'Invalid access scope' });
       if (!agent_id) {
         return reply.code(400).send({ error: 'agent_id is required' });
       }
@@ -198,6 +199,7 @@ export const configRoutes: FastifyPluginAsync = async (app) => {
         secret_hash: secretHash,
         display_name,
         scope,
+        access_scope,
         created_by: req.jwtUser!.id === 'bypass' ? undefined : req.jwtUser!.id,
       });
       agentKeyVerifier.clear();

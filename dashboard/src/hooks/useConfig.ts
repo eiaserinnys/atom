@@ -46,7 +46,7 @@ export function useConfig() {
   );
 
   const createAgent = useCallback(
-    async (input: { agent_id: string; display_name?: string; scope: AgentScope }) => {
+    async (input: { agent_id: string; display_name?: string; scope: AgentScope; access_scope?: 'all' | 'branches' }) => {
       const result = await configApi.createAgent(input);
       setLastCreatedSecret(result.secret ?? null);
       await loadAgents();

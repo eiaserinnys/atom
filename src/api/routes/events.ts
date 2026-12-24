@@ -21,6 +21,11 @@ export function closeUserEventConnections(userId: string): void {
   for (const close of userConnections.get(userId) ?? []) close();
 }
 
+export function closePermissionEventConnections(userId?: string): void {
+  if (userId) closeUserEventConnections(userId);
+  else for (const id of userConnections.keys()) closeUserEventConnections(id);
+}
+
 async function visibleNodes(db: Queryable): Promise<Set<string>> {
   const { rows } = await db.query<{ id: string }>("SELECT id FROM tree_nodes");
   return new Set(rows.map(row => row.id));
@@ -120,7 +125,7 @@ export async function eventsRoutes(app: FastifyInstance): Promise<void> {
             close();
             return;
           }
-          if (user.access_scope === "branches") {
+          if (user.role !== "admin" && user.access_scope === "branches") {
             const db = readDatabase(getDb(), {
               subject: "user", id: user.id, accessScope: "branches", canWrite: user.role !== "viewer",
             });

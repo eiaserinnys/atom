@@ -29,13 +29,16 @@ function rowToAgent(row: Record<string, unknown>): Agent {
 
 export async function insertAgent(
   db: Queryable,
-  input: { agent_id: string; secret_hash: string; display_name?: string; created_by?: string; scope?: AgentScope; }
+  input: { agent_id: string; secret_hash: string; display_name?: string; created_by?: string; scope?: AgentScope; access_scope?: 'all' | 'branches'; }
 ): Promise<Agent> {
   const id = crypto.randomUUID();
+  const values = [id, input.agent_id, input.secret_hash, input.display_name ?? null, input.created_by ?? null, input.scope ?? 'write'];
+  const columns = input.access_scope === undefined ? "" : ", access_scope";
+  const scopeValue = input.access_scope === undefined ? "" : ", $7";
+  if (input.access_scope !== undefined) values.push(input.access_scope);
   const result = await db.query(
-    `INSERT INTO agents (id, agent_id, secret_hash, display_name, created_by, scope)
-     VALUES ($1, $2, $3, $4, $5, $6) RETURNING *`,
-    [id, input.agent_id, input.secret_hash, input.display_name ?? null, input.created_by ?? null, input.scope ?? 'write']
+    `INSERT INTO agents (id, agent_id, secret_hash, display_name, created_by, scope${columns})
+     VALUES ($1, $2, $3, $4, $5, $6${scopeValue}) RETURNING *`, values,
   );
   return rowToAgent(result.rows[0]);
 }

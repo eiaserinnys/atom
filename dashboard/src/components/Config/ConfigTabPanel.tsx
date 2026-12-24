@@ -7,12 +7,14 @@ import { CredentialsTab } from './CredentialsTab';
 import { DatabaseTab } from './DatabaseTab';
 import { LanguageTab } from './LanguageTab';
 import { OpenAITab } from './OpenAITab';
+import { PermissionsTab } from './PermissionsTab';
 import { UserManagementTab } from './UserManagementTab';
 import type { ConfigTab } from './configCategories';
 
 const LABEL_KEYS: Record<ConfigTab, string> = {
   agents: 'config.tab_agents',
   users: 'config.tab_users',
+  permissions: 'config.tab_permissions',
   auth: 'config.tab_auth',
   openai: 'config.tab_openai',
   database: 'config.tab_database',
@@ -60,6 +62,7 @@ export function ConfigTabPanel({
       {tab === 'users' && currentUserRole === 'admin' && (
         <UserManagementTab currentUserEmail={currentUserEmail} />
       )}
+      {tab === 'permissions' && currentUserRole === 'admin' && <PermissionsTab />}
       {tab === 'auth' && currentUserRole === 'admin' && (
         <AuthTab onFooterChange={onAuthFooterChange} />
       )}

@@ -10,6 +10,7 @@ import { createDashboardStaticRoutes } from "./static-dashboard.js";
 import { eventsRoutes } from "./routes/events.js";
 import { batchRoutes } from "./routes/batch.js";
 import { configRoutes } from "./routes/config.js";
+import { permissionsRoutes } from "./routes/permissions.js";
 import { unfurlRoutes } from "./routes/unfurl.js";
 import { cardApiRoutes } from "./routes/card_api.js";
 import { systemRoutes } from "./routes/system.js";
@@ -51,6 +52,7 @@ export function registerRoutes(app: FastifyInstance, { neighborService, queryNei
   app.register(eventsRoutes);
   app.register(batchRoutes);
   app.register(configRoutes);
+  app.register(permissionsRoutes);
   app.register(unfurlRoutes);
   app.register(cardApiRoutes);
   app.register(systemRoutes);

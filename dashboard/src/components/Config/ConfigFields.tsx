@@ -40,10 +40,12 @@ interface ConfigActionButtonProps {
   tone?: "brand" | "danger" | "secondary";
   title?: string;
   submit?: boolean;
+  'aria-label'?: string;
+  'aria-expanded'?: boolean;
   onClick?: () => void;
 }
 
-export function ConfigActionButton({ children, disabled, tone = "brand", title, submit, onClick }: ConfigActionButtonProps) {
+export function ConfigActionButton({ children, disabled, tone = "brand", title, submit, onClick, 'aria-label': ariaLabel, 'aria-expanded': ariaExpanded }: ConfigActionButtonProps) {
   const color = tone === "brand"
     ? "bg-brand text-primary-foreground"
     : tone === "danger"
@@ -56,6 +58,8 @@ export function ConfigActionButton({ children, disabled, tone = "brand", title, 
       onClick={onClick}
       disabled={disabled}
       title={title}
+      aria-label={ariaLabel}
+      aria-expanded={ariaExpanded}
     >
       {children}
     </button>
