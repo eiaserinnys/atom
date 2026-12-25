@@ -21,29 +21,27 @@ import { setDb, closeDb, runMigrations } from "../../src/db/client.js";
 import { PostgresAdapter } from "../../src/db/adapters/postgres.js";
 import { insertNode, selectChildren } from "../../src/db/queries/tree.js";
 import { insertCard } from "../../src/db/queries/cards.js";
+import { createIsolatedPostgresTestDb, type IsolatedPostgresTestDb } from "./integration-harness.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const MIGRATIONS_DIR = path.resolve(__dirname, "../../src/db/migrations");
 
+let isolated: IsolatedPostgresTestDb | null = null;
 let pool: PostgresAdapter;
 
 beforeAll(async () => {
-  const databaseUrl = process.env["TEST_DATABASE_URL"];
-  if (!databaseUrl) {
-    throw new Error(
-      "TEST_DATABASE_URL is required. Set it to an empty PostgreSQL test database."
-    );
-  }
-  if (!databaseUrl.includes("test")) {
-    throw new Error(`TEST_DATABASE_URL must contain 'test'. Got: ${databaseUrl}`);
-  }
-  pool = new PostgresAdapter(databaseUrl);
+  isolated = await createIsolatedPostgresTestDb();
+  pool = isolated.db;
   setDb(pool);
   await runMigrations(MIGRATIONS_DIR);
 }, 30000);
 
 afterAll(async () => {
   await closeDb();
+  if (isolated) {
+    await isolated.cleanup();
+    isolated = null;
+  }
 }, 10000);
 
 afterEach(async () => {

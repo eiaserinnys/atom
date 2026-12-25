@@ -2,7 +2,6 @@ import Fastify from "fastify";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { closeDb, getDb, runMigrations, setDb } from "../../src/db/client.js";
-import { PostgresAdapter } from "../../src/db/adapters/postgres.js";
 import { insertCard } from "../../src/db/queries/cards.js";
 import { insertNode } from "../../src/db/queries/tree.js";
 import { createSearchHandler } from "../../src/api/routes/search.js";
@@ -12,10 +11,11 @@ import { searchWithJev } from "../../src/services/jev-search/service.js";
 import { JEV_SEARCH_POLICY } from "../../src/services/jev-search/config.js";
 import type { JevMeaningPayload, JevSearchInput, JevSearchResponse } from "../../src/shared/jev-search.js";
 import type { SearchResult } from "../../src/shared/types.js";
+import { createIsolatedPostgresTestDb, type IsolatedPostgresTestDb } from "./integration-harness.js";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const migrations = path.join(root, "src/db/migrations");
-let databaseWasEmpty = false;
+let isolated: IsolatedPostgresTestDb | null = null;
 
 function createJevRunner(payloads: JevMeaningPayload[], roots: Array<string | null>) {
   return async (input: JevSearchInput, signal?: AbortSignal): Promise<JevSearchResponse> => {
@@ -54,29 +54,22 @@ async function requestJev(rootNodeId: string, query: string, runner: ReturnType<
 }
 
 beforeAll(async () => {
-  const databaseUrl = process.env["TEST_DATABASE_URL"];
-  if (!databaseUrl || !databaseUrl.includes("test")) {
-    throw new Error("TEST_DATABASE_URL must point to an empty PostgreSQL test database.");
-  }
-  if (/atom_db|reverie|soulstream|serendipity/i.test(databaseUrl)) {
-    throw new Error("TEST_DATABASE_URL must not name a production database.");
-  }
-
-  setDb(new PostgresAdapter(databaseUrl));
+  isolated = await createIsolatedPostgresTestDb();
+  setDb(isolated.db);
   await runMigrations(migrations);
-  const count = Number((await getDb().query("SELECT COUNT(*) AS n FROM cards")).rows[0]?.n ?? -1);
-  if (count !== 0) throw new Error("PostgreSQL search regression requires an empty test database.");
-  databaseWasEmpty = true;
 }, 30000);
 
 afterEach(async () => {
-  if (!databaseWasEmpty) return;
   await getDb().query("DELETE FROM tree_nodes");
   await getDb().query("DELETE FROM cards");
 });
 
 afterAll(async () => {
   await closeDb();
+  if (isolated) {
+    await isolated.cleanup();
+    isolated = null;
+  }
 }, 10000);
 
 describe("U6 PostgreSQL scoped alias search", () => {

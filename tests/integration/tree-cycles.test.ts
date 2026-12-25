@@ -6,8 +6,8 @@ import { spawnSync } from "node:child_process";
 import Fastify from "fastify";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { SqliteAdapter } from "../../src/db/adapters/sqlite.js";
-import { PostgresAdapter } from "../../src/db/adapters/postgres.js";
 import { closeDb, getDb, setDb } from "../../src/db/client.js";
+import { createIsolatedPostgresTestDb, type IsolatedPostgresTestDb } from "./integration-harness.js";
 import { insertCard } from "../../src/db/queries/cards.js";
 import { getNodeBreadcrumb, insertNode, selectNodeById } from "../../src/db/queries/tree.js";
 import { searchByBm25 } from "../../src/db/queries/search.js";
@@ -23,6 +23,7 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..")
 describe.each(["sqlite", "postgres"] as const)("tree cycle protection (%s)", (kind) => {
   let tempDir: string;
   let dbPath: string;
+  let isolated: IsolatedPostgresTestDb | null = null;
   let databaseWasEmpty = false;
 
   beforeAll(async () => {
@@ -31,11 +32,8 @@ describe.each(["sqlite", "postgres"] as const)("tree cycle protection (%s)", (ki
     if (kind === "sqlite") {
       setDb(new SqliteAdapter(dbPath));
     } else {
-      const url = process.env["TEST_DATABASE_URL"];
-      if (!url || !url.includes("test")) {
-        throw new Error("Tree cycle tests require TEST_DATABASE_URL pointing to an empty test database (URL must contain 'test')");
-      }
-      setDb(new PostgresAdapter(url));
+      isolated = await createIsolatedPostgresTestDb();
+      setDb(isolated.db);
     }
     await getDb().runMigrations(path.join(root, "src/db", kind === "sqlite" ? "migrations-sqlite" : "migrations"));
     expect((await getDb().query("SELECT COUNT(*) AS n FROM cards")).rows[0].n.toString()).toBe("0");
@@ -50,6 +48,10 @@ describe.each(["sqlite", "postgres"] as const)("tree cycle protection (%s)", (ki
 
   afterAll(async () => {
     await closeDb();
+    if (isolated) {
+      await isolated.cleanup();
+      isolated = null;
+    }
     fs.rmSync(tempDir, { recursive: true, force: true });
   });
 
