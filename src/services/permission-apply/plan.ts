@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { Queryable } from "../../db/adapter.js";
 import { findUserByConfirmedIdentity } from "../../db/queries/users.js";
-import { fail, type Description } from "./input.js";
+import { fail, localOwnerEmail, type Description } from "./input.js";
 import type { Grant, Key, Person, State } from "./state.js";
 
 export async function planPermissions(tx: Queryable, state: State, input: Description, issuer: string) {
@@ -41,6 +41,10 @@ export async function planPermissions(tx: Queryable, state: State, input: Descri
 
   for (const row of input.people) {
     const linked = await findUserByConfirmedIdentity(tx, issuer, row.subject);
+    if (row.email === localOwnerEmail || linked?.email.toLowerCase() === localOwnerEmail) {
+      problems.push({ problem: "reserved_owner_email", email: row.email, subject: row.subject });
+      continue;
+    }
     const pending = state.identities.find(link => link.issuer === issuer && link.subject === row.subject);
     if (!linked && pending) {
       problems.push({ problem: "pending_identity", subject: row.subject, account_id: pending.user_id });
@@ -49,10 +53,14 @@ export async function planPermissions(tx: Queryable, state: State, input: Descri
 
     const matches = linked ? [] : state.people.filter(person => person.email.toLowerCase() === row.email.toLowerCase());
     const current = linked ? people.get(linked.id) : matches[0];
-    if (!linked && current && (!row.take_over || matches.length !== 1 || current.email.toLowerCase() === "owner@local" ||
-        state.identities.some(link => link.user_id === current.id))) {
-      problems.push({ problem: "email_in_use", email: row.email, subject: row.subject, account_id: current.id });
-      continue;
+    if (!linked && current) {
+      const canTakeOver = matches.length === 1 && current.email.toLowerCase() !== localOwnerEmail &&
+        !state.identities.some(link => link.user_id === current.id);
+      if (!row.take_over || !canTakeOver) {
+        problems.push({ problem: "email_in_use", email: row.email, subject: row.subject, account_id: current.id,
+          ...(canTakeOver && { can_take_over: true }) });
+        continue;
+      }
     }
 
     const id = current?.id ?? randomUUID();

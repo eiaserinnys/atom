@@ -3,11 +3,12 @@ import { z } from "zod";
 const id = z.string().uuid().transform(value => value.toLowerCase());
 const name = z.string().trim().min(1).max(100);
 const level = z.enum(["none", "read", "write"]);
+export const localOwnerEmail = "owner@local";
 const grant = z.strictObject({ node_id: id, level });
 const person = z.strictObject({
   issuer: z.string().url(),
   subject: z.string().min(1),
-  email: z.string().trim().max(255).email(),
+  email: z.string().trim().pipe(z.union([z.literal(localOwnerEmail), z.string().email().max(255)])),
   name,
   admin: z.boolean(),
   grants: z.array(grant),

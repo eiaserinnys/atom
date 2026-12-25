@@ -12,7 +12,7 @@ import { assertRouteAccessRule } from "../../src/api/route-access.js";
 import { setDb } from "../../src/db/client.js";
 import { createAdminKey } from "../../src/db/queries/admin-keys.js";
 import { writeBranchGrant } from "../../src/db/queries/permissions.js";
-import { ensurePasswordAdminUser, insertUser } from "../../src/db/queries/users.js";
+import { ensurePasswordAdminUser, insertUser, signInWithIdentity } from "../../src/db/queries/users.js";
 import { nodeAccessLevel } from "../../src/services/access/branch-access.js";
 import { createCard } from "../../src/services/card.service.js";
 import { applyPermissions } from "../../src/services/permission-apply/service.js";
@@ -84,6 +84,64 @@ describe.each(["postgres", "sqlite"] as const)("permission apply on %s", backend
       process.env = previousEnv;
     }
   }
+
+  test("reports the reserved local owner while syncing the rest of the description", () => fixture(async ({ db, post }) => {
+    const owner = await ensurePasswordAdminUser(db);
+    const local = { ...admin, email: "owner@local", subject: "local-owner", take_over: true };
+    const description = { people: [admin, local], keys: [] };
+    const preview = await post("/permissions/preview", description);
+    expect(preview.problems).toEqual([{
+      problem: "reserved_owner_email", email: local.email, subject: local.subject,
+    }]);
+    expect(preview.accounts).toEqual([expect.objectContaining({ email: admin.email, created: true })]);
+    await post("/permissions/apply", { ...description, fingerprint: preview.fingerprint });
+    const state = await readState(db);
+    expect(state.people.find(person => person.id === owner.id)).toMatchObject({
+      role: "admin", is_active: true, api_managed: false,
+    });
+    expect(state.identities.map(identity => identity.subject)).toEqual([admin.subject]);
+  }));
+
+  test("reuses accounts for either sign-in order and preserves manual access after revocation", () => fixture(async ({ db, database, post, branch }) => {
+    const mapped = await branch("Mapped");
+    const privateBranch = await branch("Private");
+    const person = (subject: string) => ({
+      ...admin, subject, email: subject + "@example.test", name: subject, admin: false,
+      grants: [{ node_id: mapped, level: "read" }],
+    });
+    const before = person("before");
+    const after = person("after");
+    const signIn = (identity: typeof before) => signInWithIdentity(database, identity);
+    const beforeAccount = await signIn(before);
+    expect(beforeAccount).toMatchObject({ email: before.email });
+    if (typeof beforeAccount === "string") throw new Error(beforeAccount);
+    const description = { people: [admin, before, after], keys: [] };
+    const preview = await post("/permissions/preview", description);
+    await post("/permissions/apply", { ...description, fingerprint: preview.fingerprint });
+    expect(await signIn(before)).toMatchObject({ id: beforeAccount.id });
+    const afterAccount = await signIn(after);
+    expect(afterAccount).toMatchObject({ email: after.email });
+    if (typeof afterAccount === "string") throw new Error(afterAccount);
+    const state = await readState(db);
+    for (const [identity, account] of [[before, beforeAccount], [after, afterAccount]] as const) {
+      expect(state.people.filter(person => person.email === identity.email)).toHaveLength(1);
+      expect(state.identities.filter(link => link.subject === identity.subject)).toEqual([
+        { issuer, subject: identity.subject, user_id: account.id, confirmed: true },
+      ]);
+      const caller = { subject: "user" as const, id: account.id, accessScope: "branches" as const, canWrite: false };
+      expect(await nodeAccessLevel(db, caller, mapped)).toBe("read");
+      expect(await nodeAccessLevel(db, caller, privateBranch)).toBe("none");
+    }
+    await writeBranchGrant(db, mapped, "user", beforeAccount.id, "read", "manual");
+    const revoked = { people: [admin, { ...before, grants: [] }, { ...after, grants: [] }], keys: [] };
+    const next = await post("/permissions/preview", revoked);
+    expect(next.retained).toContainEqual(expect.objectContaining({ email: before.email, node_id: mapped, reasons: ["own_grant"] }));
+    expect(next.changes).toContainEqual(expect.objectContaining({ email: after.email, node_id: mapped, direction: "loss" }));
+    expect(next.changes.some((change: { email?: string }) => change.email === before.email)).toBe(false);
+    await post("/permissions/apply", { ...revoked, fingerprint: next.fingerprint });
+    expect(await nodeAccessLevel(db, { subject: "user", id: beforeAccount.id, accessScope: "branches", canWrite: false }, mapped)).toBe("read");
+    expect(await nodeAccessLevel(db, { subject: "user", id: afterAccount.id, accessScope: "branches", canWrite: false }, mapped)).toBe("none");
+  }));
 
   test("compares effective access and preserves manual state across applies", () => fixture(async ({ db, post, adminKey, branch, flush }) => {
     const owner = await ensurePasswordAdminUser(db);
