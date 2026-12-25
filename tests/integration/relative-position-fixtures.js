@@ -1,14 +1,15 @@
 import path from "path";
 import { fileURLToPath } from "url";
 import { setDb, closeDb, runMigrations } from "../../src/db/client.js";
-import { PostgresAdapter } from "../../src/db/adapters/postgres.js";
 import { executeBatchOp } from "../../src/services/batch.service.js";
+import { createIsolatedPostgresTestDb } from "./integration-harness.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const MIGRATIONS_DIR = path.resolve(__dirname, "../../src/db/migrations");
 
 export function setupRelativePositionIntegrationTest() {
   let pool = null;
+  let isolated = null;
 
   const getDb = () => {
     if (!pool) {
@@ -18,23 +19,18 @@ export function setupRelativePositionIntegrationTest() {
   };
 
   beforeAll(async () => {
-    const databaseUrl = process.env["TEST_DATABASE_URL"];
-    if (!databaseUrl) {
-      throw new Error(
-        "TEST_DATABASE_URL is required.\n" +
-          "Set it to an empty PostgreSQL test database, e.g. postgresql://postgres:test@127.0.0.1:5433/atom_test"
-      );
-    }
-    if (!databaseUrl.includes("test")) {
-      throw new Error("TEST_DATABASE_URL must contain 'test'. Got: " + databaseUrl);
-    }
-    pool = new PostgresAdapter(databaseUrl);
+    isolated = await createIsolatedPostgresTestDb();
+    pool = isolated.db;
     setDb(pool);
     await runMigrations(MIGRATIONS_DIR);
   }, 30000);
 
   afterAll(async () => {
     await closeDb();
+    if (isolated) {
+      await isolated.cleanup();
+      isolated = null;
+    }
   }, 10000);
 
   afterEach(async () => {

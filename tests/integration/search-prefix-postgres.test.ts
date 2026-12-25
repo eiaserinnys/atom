@@ -1,15 +1,15 @@
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { closeDb, getDb, runMigrations, setDb } from "../../src/db/client.js";
-import { PostgresAdapter } from "../../src/db/adapters/postgres.js";
 import { insertCard } from "../../src/db/queries/cards.js";
 import { insertNode } from "../../src/db/queries/tree.js";
 import { searchByBm25 } from "../../src/db/queries/search.js";
 import { searchCards } from "../../src/services/search.service.js";
+import { createIsolatedPostgresTestDb, type IsolatedPostgresTestDb } from "./integration-harness.js";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const migrations = path.join(root, "src/db/migrations");
-let databaseWasEmpty = false;
+let isolated: IsolatedPostgresTestDb | null = null;
 
 async function addCard(title: string, content: string, parentNodeId: string | null = null, position = 1) {
   const db = getDb();
@@ -24,29 +24,22 @@ async function titlesFor(query: string, extra: Record<string, unknown> = {}) {
 }
 
 beforeAll(async () => {
-  const databaseUrl = process.env["TEST_DATABASE_URL"];
-  if (!databaseUrl || !databaseUrl.includes("test")) {
-    throw new Error("TEST_DATABASE_URL must point to an empty PostgreSQL test database.");
-  }
-  if (/atom_db|reverie|soulstream|serendipity/i.test(databaseUrl)) {
-    throw new Error("TEST_DATABASE_URL must not name a production database.");
-  }
-
-  setDb(new PostgresAdapter(databaseUrl));
+  isolated = await createIsolatedPostgresTestDb();
+  setDb(isolated.db);
   await runMigrations(migrations);
-  const count = Number((await getDb().query("SELECT COUNT(*) AS n FROM cards")).rows[0]?.n ?? -1);
-  if (count !== 0) throw new Error("PostgreSQL prefix search test requires an empty test database.");
-  databaseWasEmpty = true;
 }, 30000);
 
 afterEach(async () => {
-  if (!databaseWasEmpty) return;
   await getDb().query("DELETE FROM tree_nodes");
   await getDb().query("DELETE FROM cards");
 });
 
 afterAll(async () => {
   await closeDb();
+  if (isolated) {
+    await isolated.cleanup();
+    isolated = null;
+  }
 }, 10000);
 
 describe("PostgreSQL search prefix matching", () => {

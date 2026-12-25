@@ -3,7 +3,6 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import Fastify from "fastify";
 import { closeDb, getDb, runMigrations, setDb } from "../../src/db/client.js";
-import { PostgresAdapter } from "../../src/db/adapters/postgres.js";
 import { getOpenAIKeyForWorker, getOpenAIKeyMetadata, saveOpenAIKey } from "../../src/db/queries/openai-settings.js";
 import { listEmbeddingCandidates, markEmbeddingVersion, saveEmbedding } from "../../src/db/queries/embeddings.js";
 import { createNeighborsRoutes } from "../../src/api/routes/neighbors.js";
@@ -12,6 +11,7 @@ import { serializeEmbedding } from "../../src/services/embeddings/binary.js";
 import { createEmbeddingSync } from "../../src/services/embeddings/sync.js";
 import { createNeighborService } from "../../src/services/embeddings/neighbors.js";
 import { FlatEmbeddingIndex } from "../../src/services/embeddings/flat-index.js";
+import { createIsolatedPostgresTestDb, type IsolatedPostgresTestDb } from "./integration-harness.js";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const migrations = path.join(root, "src/db/migrations");
@@ -24,24 +24,12 @@ const sourceNodeId = "20000000-0000-4000-8000-000000000003";
 const nearNodeId = "20000000-0000-4000-8000-000000000004";
 
 describe("PostgreSQL embedding contract", () => {
+  let isolated: IsolatedPostgresTestDb | null = null;
+
   beforeAll(async () => {
-    const databaseUrl = process.env["TEST_DATABASE_URL"];
-    if (!databaseUrl || !new URL(databaseUrl).pathname.toLowerCase().includes("test")) {
-      throw new Error("A dedicated TEST_DATABASE_URL database is required");
-    }
-    const db = new PostgresAdapter(databaseUrl);
-    setDb(db);
+    isolated = await createIsolatedPostgresTestDb();
+    setDb(isolated.db);
     await runMigrations(migrations);
-    const counts = await db.query(
-      `SELECT (SELECT COUNT(*) FROM cards) AS cards,
-              (SELECT COUNT(*) FROM card_embeddings) AS embeddings,
-              (SELECT COUNT(*) FROM app_settings) AS settings`
-    );
-    const row = counts.rows[0];
-    if (Number(row["cards"]) !== 0 || Number(row["embeddings"]) !== 0 || Number(row["settings"]) !== 0) {
-      await closeDb();
-      throw new Error("The dedicated TEST_DATABASE_URL database must be empty before this suite");
-    }
   }, 30_000);
 
   afterEach(async () => {
@@ -49,7 +37,13 @@ describe("PostgreSQL embedding contract", () => {
     await getDb().query("DELETE FROM app_settings");
   });
 
-  afterAll(async () => { await closeDb(); }, 10_000);
+  afterAll(async () => {
+    await closeDb();
+    if (isolated) {
+      await isolated.cleanup();
+      isolated = null;
+    }
+  }, 10_000);
 
   it("runs 012 twice, separates public metadata from key access, and stores Float32LE bytes", async () => {
     const sql = fs.readFileSync(migration012, "utf8");

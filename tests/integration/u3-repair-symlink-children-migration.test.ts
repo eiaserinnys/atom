@@ -4,10 +4,10 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { closeDb, getDb, runMigrations, setDb } from "../../src/db/client.js";
-import { PostgresAdapter } from "../../src/db/adapters/postgres.js";
 import { SqliteAdapter } from "../../src/db/adapters/sqlite.js";
 import { insertCard } from "../../src/db/queries/cards.js";
 import { insertNode } from "../../src/db/queries/tree.js";
+import { createIsolatedPostgresTestDb, type IsolatedPostgresTestDb } from "./integration-harness.js";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const MIGRATIONS_DIR = path.join(root, "src/db/migrations-sqlite");
@@ -17,6 +17,7 @@ const MIGRATION_FILE = "015_repair_symlink_children.sql";
 describe.each(["sqlite", "postgres"] as const)("U3 symlink child migration on %s", (kind) => {
   let tempDir: string;
   let priorMigrationsDir: string;
+  let isolated: IsolatedPostgresTestDb | null = null;
 
   beforeAll(async () => {
     tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "atom-u3-migration-"));
@@ -29,11 +30,8 @@ describe.each(["sqlite", "postgres"] as const)("U3 symlink child migration on %s
       setDb(new SqliteAdapter(":memory:"));
       await runMigrations(priorMigrationsDir);
     } else {
-      const databaseUrl = process.env["TEST_DATABASE_URL"];
-      if (!databaseUrl || !databaseUrl.includes("atom_test")) {
-        throw new Error("U3 migration PostgreSQL test requires the disposable atom_test TEST_DATABASE_URL");
-      }
-      setDb(new PostgresAdapter(databaseUrl));
+      isolated = await createIsolatedPostgresTestDb();
+      setDb(isolated.db);
       await runMigrations(POSTGRES_MIGRATIONS_DIR);
     }
     expect((await getDb().query("SELECT COUNT(*) AS n FROM cards")).rows[0].n.toString()).toBe("0");
@@ -46,6 +44,10 @@ describe.each(["sqlite", "postgres"] as const)("U3 symlink child migration on %s
 
   afterAll(async () => {
     await closeDb();
+    if (isolated) {
+      await isolated.cleanup();
+      isolated = null;
+    }
     fs.rmSync(tempDir, { recursive: true, force: true });
   });
 
