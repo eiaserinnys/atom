@@ -11,13 +11,13 @@ export type AccessLevel = "none" | "read" | "write";
 
 function applicableGrantsSql(caller: BranchCaller) {
   const subjectGrants = caller.subject === "user"
-    ? `SELECT g.node_id, 'user' AS subject_kind, g.user_id AS subject_id, g.level
+    ? `SELECT g.node_id, 'user' AS subject_kind, g.user_id AS subject_id, g.level, g.source
        FROM branch_grants g WHERE g.user_id = $1
        UNION ALL
-       SELECT g.node_id, 'group', g.group_id, g.level
+       SELECT g.node_id, 'group', g.group_id, g.level, g.source
        FROM group_members m JOIN branch_grants g ON g.group_id = m.group_id
        WHERE m.user_id = $2`
-    : `SELECT g.node_id, 'key' AS subject_kind, g.key_id AS subject_id, g.level
+    : `SELECT g.node_id, 'key' AS subject_kind, g.key_id AS subject_id, g.level, g.source
        FROM branch_grants g WHERE g.key_id = $1`;
 
   return {
@@ -25,7 +25,7 @@ function applicableGrantsSql(caller: BranchCaller) {
     sql: `applicable_grants AS (
       ${subjectGrants}
       UNION ALL
-      SELECT g.node_id, 'everyone', NULL, g.level
+      SELECT g.node_id, 'everyone', NULL, g.level, g.source
       FROM branch_grants g WHERE g.everyone
     )`,
   };
@@ -39,20 +39,21 @@ export function branchAccessSql(caller: BranchCaller) {
   return {
     values,
     ctes: `${sql},
-    inherited_grants(node_id, subject_kind, subject_id, level, distance, visited, grant_node_id) AS (
+    inherited_grants(node_id, subject_kind, subject_id, level, distance, visited, grant_node_id, source) AS (
       SELECT node_id, subject_kind, subject_id,
              CASE level WHEN 'write' THEN ${caller.canWrite ? 2 : 1} WHEN 'read' THEN 1 ELSE 0 END,
-             0, '|' || CAST(node_id AS TEXT) || '|', node_id
+             0, '|' || CAST(node_id AS TEXT) || '|', node_id, source
       FROM applicable_grants
       UNION ALL
       SELECT child.id, g.subject_kind, g.subject_id, g.level, g.distance + 1,
-             g.visited || CAST(child.id AS TEXT) || '|', g.grant_node_id
+             g.visited || CAST(child.id AS TEXT) || '|', g.grant_node_id, g.source
       FROM inherited_grants g JOIN tree_nodes child ON child.parent_node_id = g.node_id
       WHERE g.visited NOT LIKE '%|' || CAST(child.id AS TEXT) || '|%'
     ),
     ranked_grants AS (
       SELECT node_id, level, subject_kind, subject_id, grant_node_id, ROW_NUMBER() OVER (
-        PARTITION BY node_id, subject_kind, subject_id ORDER BY distance
+        PARTITION BY node_id, subject_kind, subject_id
+        ORDER BY distance, CASE source WHEN 'manual' THEN 0 ELSE 1 END
       ) AS proximity
       FROM inherited_grants
     ),
@@ -132,7 +133,8 @@ export async function explainNodeAccess(db: Queryable, caller: BranchCaller, nod
      ranked AS (
        SELECT CASE g.level WHEN 'write' THEN ${caller.canWrite ? 2 : 1} WHEN 'read' THEN 1 ELSE 0 END AS level,
               g.subject_kind, g.subject_id, g.node_id AS grant_node_id,
-              ROW_NUMBER() OVER (PARTITION BY g.subject_kind, g.subject_id ORDER BY a.distance) AS proximity
+              ROW_NUMBER() OVER (PARTITION BY g.subject_kind, g.subject_id
+                ORDER BY a.distance, CASE g.source WHEN 'manual' THEN 0 ELSE 1 END) AS proximity
        FROM ancestors a JOIN applicable_grants g ON g.node_id = a.id
      ),
      nearest AS (

@@ -45,6 +45,8 @@ export async function authMiddleware(
     return;
   }
 
+  if (req.routeOptions.url?.startsWith("/api/admin/v1/")) return;
+
   // Auth routes, MCP endpoint, and well-known discovery are always accessible
   // (MCP handles its own auth via Bearer token; well-known must be publicly reachable
   //  so MCP clients don't fall back to OAuth discovery)

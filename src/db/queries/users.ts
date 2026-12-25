@@ -89,11 +89,11 @@ export async function listUsers(db: Queryable): Promise<User[]> {
 }
 
 export async function updateUserRole(
-  db: Queryable, id: string, role: UserRole
+  db: Queryable, id: string, role: UserRole, source: "manual" | "identity" = "manual"
 ): Promise<User | null> {
   const result = await db.query(
-    `UPDATE users SET role = $1 WHERE id = $2 RETURNING *`,
-    [role, id]
+    `UPDATE users SET role = $1, api_managed = CASE WHEN $2 THEN FALSE ELSE api_managed END WHERE id = $3 RETURNING *`,
+    [role, source === "manual", id]
   );
   if (result.rows.length === 0) return null;
   return rowToUser(result.rows[0]);
@@ -103,7 +103,7 @@ export async function updateUserActive(
   db: Queryable, id: string, isActive: boolean
 ): Promise<User | null> {
   const result = await db.query(
-    `UPDATE users SET is_active = $1 WHERE id = $2 RETURNING *`,
+    `UPDATE users SET is_active = $1, api_managed = FALSE WHERE id = $2 RETURNING *`,
     [isActive, id]
   );
   if (result.rows.length === 0) return null;
@@ -185,13 +185,13 @@ export async function signInWithIdentity(db: DatabaseAdapter, identity: {
     }
     if (!user.is_active) return 'deactivated' as const;
     if (admin === true && user.role !== 'admin') {
-      const updated = (await updateUserRole(tx, user.id, 'admin'))!;
+      const updated = (await updateUserRole(tx, user.id, 'admin', 'identity'))!;
       await recordPermission(tx, "update_oidc_role", { subject: "user", id: user.id }, undefined,
         { id: user.id, role: updated.role });
       return updated;
     }
     if (admin === false && user.role === 'admin' && await countAdmins(tx) > 1) {
-      const updated = (await updateUserRole(tx, user.id, 'viewer'))!;
+      const updated = (await updateUserRole(tx, user.id, 'viewer', 'identity'))!;
       await recordPermission(tx, "update_oidc_role", { subject: "user", id: user.id }, undefined,
         { id: user.id, role: updated.role });
       return updated;

@@ -61,6 +61,11 @@ describe.each(['postgres', 'sqlite'] as const)('permissions API on %s', backend 
           expect(created.statusCode).toBe(201);
           const key = created.json();
           const keyHeaders = { 'x-api-key': key.secret };
+          const listed = (await get()).json();
+          expect(listed.people.find((person: { id: string }) => person.id === editor.id).api_managed).toBe(false);
+          expect(listed.keys.find((item: { id: string }) => item.id === key.id).api_managed).toBe(false);
+          await db.query('UPDATE users SET api_managed = TRUE WHERE id = $1', [editor.id]);
+          expect((await get()).json().people.find((person: { id: string }) => person.id === editor.id).api_managed).toBe(true);
           expect((await app.inject({ url, headers: keyHeaders })).statusCode).toBe(401);
           const legacy = await post('/api/config/agents', { agent_id: 'legacy-fixture' });
           expect(legacy.statusCode).toBe(201);

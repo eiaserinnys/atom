@@ -3,6 +3,11 @@ import en from './en/translation.json'
 import ko from './ko/translation.json'
 import ja from './ja/translation.json'
 import zh from './zh/translation.json'
+import de from './de/translation.json'
+import es from './es/translation.json'
+import fr from './fr/translation.json'
+import pt from './pt/translation.json'
+import ru from './ru/translation.json'
 
 function leaves(value: unknown, prefix = ''): Record<string, string> {
   if (typeof value === 'string') return { [prefix]: value }
@@ -20,6 +25,11 @@ describe('translations', () => {
         const placeholders = (text: string) => [...text.matchAll(/{{\s*([^{}]+?)\s*}}/g)].map(match => match[1].trim()).sort()
         expect(placeholders(translated[key] ?? ''), `${language}: ${key}`).toEqual(placeholders(value))
       }
+    })
+  }
+  for (const [language, dictionary] of Object.entries({ de, es, fr, pt, ru })) {
+    it(`${language} contains every English Permissions key`, () => {
+      expect(Object.keys(dictionary.permissions).sort()).toEqual(Object.keys(en.permissions).sort())
     })
   }
 })

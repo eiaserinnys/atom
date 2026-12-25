@@ -1,3 +1,4 @@
+import { rejectAdminKeyOutsideApi } from "./admin-key-auth.js";
 import { registerHistory } from "./history.js";
 import { registerRoutes } from "./register-routes.js";
 import Fastify from "fastify";
@@ -39,6 +40,7 @@ const neighborService = createNeighborService(db, embeddingIndex);
 const app = Fastify({ logger: true });
 
 const frontendUrl = process.env["FRONTEND_URL"];
+app.addHook("onRequest", rejectAdminKeyOutsideApi);
 app.register(cors, createPageAccessCorsOptions(frontendUrl));
 app.register(cookie);
 

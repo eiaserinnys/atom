@@ -57,7 +57,7 @@ export async function updateAgentSettings(
 ): Promise<Agent | null> {
   const result = await db.query(
     `UPDATE agents
-     SET is_active = COALESCE($1, is_active), scope = COALESCE($2, scope)
+     SET is_active = COALESCE($1, is_active), scope = COALESCE($2, scope), api_managed = FALSE
      WHERE id = $3 RETURNING *`,
     [changes.is_active ?? null, changes.scope ?? null, id]
   );
@@ -69,7 +69,7 @@ export async function updateAgentSecret(
   db: Queryable, id: string, secretHash: string
 ): Promise<Agent | null> {
   const result = await db.query(
-    `UPDATE agents SET secret_hash = $1 WHERE id = $2 RETURNING *`,
+    `UPDATE agents SET secret_hash = $1, api_managed = FALSE WHERE id = $2 RETURNING *`,
     [secretHash, id]
   );
   if (result.rows.length === 0) return null;
