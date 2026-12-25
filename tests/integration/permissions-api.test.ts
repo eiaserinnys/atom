@@ -56,6 +56,11 @@ describe.each(['postgres', 'sqlite'] as const)('permissions API on %s', backend 
           const visible = await card('Fixture visible child', root);
           const hidden = await card('Fixture hidden exception', root);
           const outside = await card('Fixture outside branch');
+          const branches = (await get('/api/config/permissions/branches')).json();
+          expect(branches.find((node: { id: string }) => node.id === root)?.has_children).toBe(true);
+          expect(branches.find((node: { id: string }) => node.id === outside)?.has_children).toBe(false);
+          const rootChildren = (await get('/api/config/permissions/branches?parent=' + root)).json();
+          expect(rootChildren.find((node: { id: string }) => node.id === visible)?.has_children).toBe(false);
           expect((await get(url, editorHeaders)).statusCode).toBe(403);
           const created = await post('/api/config/agents', { agent_id: 'permissions-fixture', scope: 'write', access_scope: 'branches' });
           expect(created.statusCode).toBe(201);
@@ -146,6 +151,15 @@ describe.each(['postgres', 'sqlite'] as const)('permissions API on %s', backend 
           await grant('everyone', hidden, 'none');
           expect(await reach(visible)).toMatchObject({ level: 'read', grants: [{ subject_kind: 'everyone', grant_node_id: root }] });
           expect(await reach(hidden)).toMatchObject({ level: 'none' });
+          const grants = (await get()).json().grants as Array<{
+            user_id: string | null; key_id: string | null; group_id: string | null; everyone: unknown;
+          }>;
+          const everyoneGrants = grants.filter(grant => grant.user_id === null && grant.key_id === null && grant.group_id === null);
+          expect(everyoneGrants.length).toBeGreaterThan(0);
+          expect(everyoneGrants.every(grant => grant.everyone === true)).toBe(true);
+          const subjectGrants = grants.filter(grant => grant.user_id !== null || grant.key_id !== null || grant.group_id !== null);
+          expect(subjectGrants.length).toBeGreaterThan(0);
+          expect(subjectGrants.every(grant => grant.everyone === false)).toBe(true);
         } finally {
           await app.close();
         }
