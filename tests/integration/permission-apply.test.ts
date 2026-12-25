@@ -250,6 +250,37 @@ describe.each(["postgres", "sqlite"] as const)("permission apply on %s", backend
     }
   }));
 
+  test("previews viewer promotion and reports API public access separately", () => fixture(async ({ db, post, branch }) => {
+    const owner = await ensurePasswordAdminUser(db);
+    const manual = await insertUser(db, { email: "unrelated@example.test", role: "editor" });
+    const viewer = await post("/people", { issuer, subject: "viewer", email: "viewer@example.test",
+      name: "Viewer", access_scope: "branches" }, 201);
+    expect(viewer.role).toBe("viewer");
+    const writable = await branch("Writable");
+    const publicBranch = await branch("Public");
+    await writeBranchGrant(db, writable, "user", viewer.id, "write", "api");
+    await writeBranchGrant(db, publicBranch, "everyone", undefined, "read", "api");
+    const input = { people: [admin, { ...admin, subject: "viewer", email: viewer.email, admin: false,
+      grants: [{ node_id: writable, level: "write" }] }], keys: [] };
+    const preview = await post("/permissions/preview", input);
+    expect(preview.accounts).toContainEqual(expect.objectContaining({
+      id: viewer.id, role_before: "viewer", role_after: "editor",
+    }));
+    expect(preview.changes.filter((row: { id?: string }) => row.id === viewer.id)).toEqual([
+      expect.objectContaining({ node_id: writable, before: "read", after: "write", direction: "gain" }),
+    ]);
+    expect(preview.everyone).toEqual([{ node_id: publicBranch, before: "read", after: "none" }]);
+    expect(preview.retained.map((row: { id?: string }) => row.id)).not.toContain(owner.id);
+    expect(preview.retained.map((row: { id?: string }) => row.id)).not.toContain(manual.id);
+    await post("/permissions/apply", { ...input, fingerprint: preview.fingerprint });
+    const state = await readState(db);
+    expect(state.people.find(row => row.id === viewer.id)?.role).toBe("editor");
+    expect(state.grants).toContainEqual(expect.objectContaining({
+      user_id: viewer.id, node_id: writable, level: "write", source: "api",
+    }));
+    expect(state.grants.some(row => row.everyone)).toBe(false);
+  }));
+
   test("marks Admin demotion, explains role shortfalls and refuses duplicate linked accounts", () => fixture(async ({ db, post, branch }) => {
     const retained = await branch("Retained");
     const other = await branch("Other");

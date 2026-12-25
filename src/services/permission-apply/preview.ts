@@ -7,7 +7,7 @@ import type { Grant, Key, Person, State } from "./state.js";
 const levels = ["none", "read", "write"] as const;
 type Identity = { subject: "user" | "key"; id?: string; agent_id?: string; email?: string; issuer?: string; identity_subject?: string };
 type AccessChange = Identity & { node_id: string; before: typeof levels[number]; after: typeof levels[number] };
-type AccountChange = Identity & { created: boolean; is_active?: boolean; admin_before?: boolean; admin_after?: boolean; takeover: boolean };
+type AccountChange = Identity & { created: boolean; is_active?: boolean; role_before?: Person["role"]; role_after?: Person["role"]; admin_before?: boolean; admin_after?: boolean; takeover: boolean };
 
 const publicCaller = "00000000-0000-0000-0000-000000000000";
 
@@ -59,7 +59,8 @@ export async function describeChanges(
   const retained: (AccessChange & { access: typeof levels[number]; api_access_ends: boolean; reasons: string[] })[] = [];
   const shortfalls: (AccessChange & { requested: typeof levels[number]; reason: string })[] = [];
   const accounts: AccountChange[] = [];
-  const api = state.grants.filter(row => row.source === "api");
+  const subjectGrantsBefore = state.grants.filter(row => !(row.source === "api" && row.everyone));
+  const api = subjectGrantsBefore.filter(row => row.source === "api");
   const adopted = state.grants.filter(row => plan.adopted.has(row.id));
   const linked = new Set(state.identities.filter(row => row.issuer === issuer && row.confirmed).map(row => row.user_id));
   const beforeById = new Map<string, Person | Key>([...state.people, ...state.keys].map(row => [row.id, row]));
@@ -74,16 +75,18 @@ export async function describeChanges(
     const created = !prior;
     const activated = !!prior && prior.is_active !== next.is_active;
     const adminChanged = (oldRole === "admin") !== (newRole === "admin");
+    const roleChanged = oldRole !== newRole;
     const takeover = !!prior && plan.links.has(next.id);
-    if (created || activated || adminChanged || takeover) accounts.push({
+    if (created || activated || roleChanged || takeover) accounts.push({
       ...identity, created, ...(activated && { is_active: next.is_active }),
+      ...(roleChanged && { role_before: oldRole, role_after: newRole }),
       ...(adminChanged && { admin_before: oldRole === "admin", admin_after: newRole === "admin" }), takeover,
     });
     const groups = new Set(subject === "user" ? state.members.filter(row => row.user_id === next.id).map(row => row.group_id) : []);
-    const oldApi = api.filter(row => row.everyone || appliesTo(row, subject, next.id, groups));
+    const oldApi = api.filter(row => appliesTo(row, subject, next.id, groups));
     const adoptionAffectsPrincipal = prior?.is_active && adopted.some(row => appliesTo(row, subject, next.id, groups));
     const nextApi = new Map((requested?.grants ?? []).map(grant => [grant.node_id, grant.level]));
-    const cutGrant = oldApi.some(grant => grant.level !== "none" && (grant.group_id || grant.everyone ||
+    const cutGrant = oldApi.some(grant => grant.level !== "none" && (grant.group_id ||
       levels.indexOf(nextApi.get(grant.node_id) ?? "none") < levels.indexOf(grant.level)));
     const cut = cutGrant || (!!prior?.is_active && !!prior.api_managed &&
       (!next.is_active || (oldRole === "admin" && newRole !== "admin") || (prior.access_scope === "all" && next.access_scope === "branches")));
@@ -92,7 +95,7 @@ export async function describeChanges(
     const ideal = !requested ? undefined : "admin" in requested
       ? { ...next as Person, role: requested.admin ? "admin" : "editor", access_scope: "branches" as const, is_active: true }
       : { ...next as Key, scope: requested.scope, access_scope: requested.access_scope, is_active: true };
-    const before = await access(subject, prior, state.grants);
+    const before = await access(subject, prior, subjectGrantsBefore);
     const after = await access(subject, next, plan.grants);
     const intended = await access(subject, ideal, plan.api);
     for (const node of state.nodes) {
