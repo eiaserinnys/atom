@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { Queryable } from "../../db/adapter.js";
 import { findUserByConfirmedIdentity } from "../../db/queries/users.js";
-import type { Description } from "./input.js";
+import { fail, type Description } from "./input.js";
 import type { Grant, Key, Person, State } from "./state.js";
 
 export async function planPermissions(tx: Queryable, state: State, input: Description, issuer: string) {
@@ -56,6 +56,7 @@ export async function planPermissions(tx: Queryable, state: State, input: Descri
     }
 
     const id = current?.id ?? randomUUID();
+    if (describedPeople.has(id)) fail(400, "Multiple entries refer to the same person");
     const role = row.admin ? "admin" : "editor";
     const desired: Person = { id, email: current?.email ?? row.email, name: row.name, role,
       is_active: true, api_managed: true, access_scope: "branches" };

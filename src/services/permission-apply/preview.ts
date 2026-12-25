@@ -15,11 +15,9 @@ function canWrite(row: Person | Key) {
   return "role" in row ? row.role !== "viewer" : row.scope === "write";
 }
 
-function apiGrants(state: State, subject: "user" | "key", id: string) {
-  const groups = new Set(subject === "user" ? state.members.filter(row => row.user_id === id).map(row => row.group_id) : []);
-  return state.grants.filter(row => row.source === "api" && (
-    row.everyone || (subject === "user" ? row.user_id : row.key_id) === id ||
-    (row.group_id !== null && groups.has(row.group_id))));
+function appliesTo(row: Grant, subject: "user" | "key", id: string, groups: Set<string>) {
+  return (subject === "user" ? row.user_id : row.key_id) === id ||
+    (row.group_id !== null && groups.has(row.group_id));
 }
 
 function byNode(rows: PlacementAccess[]) {
@@ -61,6 +59,8 @@ export async function describeChanges(
   const retained: (AccessChange & { access: typeof levels[number]; api_access_ends: boolean; reasons: string[] })[] = [];
   const shortfalls: (AccessChange & { requested: typeof levels[number]; reason: string })[] = [];
   const accounts: AccountChange[] = [];
+  const api = state.grants.filter(row => row.source === "api");
+  const adopted = state.grants.filter(row => plan.adopted.has(row.id));
   const linked = new Set(state.identities.filter(row => row.issuer === issuer && row.confirmed).map(row => row.user_id));
   const beforeById = new Map<string, Person | Key>([...state.people, ...state.keys].map(row => [row.id, row]));
 
@@ -79,13 +79,15 @@ export async function describeChanges(
       ...identity, created, ...(activated && { is_active: next.is_active }),
       ...(adminChanged && { admin_before: oldRole === "admin", admin_after: newRole === "admin" }), takeover,
     });
-    const oldApi = apiGrants(state, subject, next.id);
+    const groups = new Set(subject === "user" ? state.members.filter(row => row.user_id === next.id).map(row => row.group_id) : []);
+    const oldApi = api.filter(row => row.everyone || appliesTo(row, subject, next.id, groups));
+    const adoptionAffectsPrincipal = prior?.is_active && adopted.some(row => appliesTo(row, subject, next.id, groups));
     const nextApi = new Map((requested?.grants ?? []).map(grant => [grant.node_id, grant.level]));
     const cutGrant = oldApi.some(grant => grant.level !== "none" && (grant.group_id || grant.everyone ||
       levels.indexOf(nextApi.get(grant.node_id) ?? "none") < levels.indexOf(grant.level)));
     const cut = cutGrant || (!!prior?.is_active && !!prior.api_managed &&
-      (!next.is_active || (prior.access_scope === "all" && next.access_scope === "branches")));
-    if (!requested && !oldApi.length && !activated && !(subject === "user" && next.is_active && linked.has(next.id))) return;
+      (!next.is_active || (oldRole === "admin" && newRole !== "admin") || (prior.access_scope === "all" && next.access_scope === "branches")));
+    if (!requested && !oldApi.length && !activated && !adoptionAffectsPrincipal && !(subject === "user" && next.is_active && linked.has(next.id))) return;
 
     const ideal = !requested ? undefined : "admin" in requested
       ? { ...next as Person, role: requested.admin ? "admin" : "editor", access_scope: "branches" as const, is_active: true }
@@ -112,7 +114,10 @@ export async function describeChanges(
             reason === "user" || reason === "key" ? "own_grant" : reason) });
       }
       if (actual < desired) {
-        const reason = !next.is_active ? "inactive" : !canWrite(next) && desired === 2 ? "role" : "manual_grant";
+        let reason = "manual_grant";
+        if (!next.is_active) reason = "inactive";
+        else if ((!canWrite(next) && desired === 2) ||
+          (requested && "admin" in requested && requested.admin && newRole !== "admin")) reason = "role";
         shortfalls.push({ ...detail, requested: levels[desired], reason });
       }
     }

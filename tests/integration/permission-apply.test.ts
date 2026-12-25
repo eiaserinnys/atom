@@ -1,5 +1,10 @@
 import { randomUUID } from "node:crypto";
+import { once } from "node:events";
+import { get, type IncomingMessage } from "node:http";
 import Fastify from "fastify";
+import { SignJWT } from "jose";
+import { authMiddleware } from "../../src/api/middleware/auth.js";
+import { eventsRoutes } from "../../src/api/routes/events.js";
 import { agentCaller, agentKeyVerifier } from "../../src/api/agent-key-auth.js";
 import { registerHistory } from "../../src/api/history.js";
 import { adminRoutes } from "../../src/api/routes/admin.js";
@@ -15,6 +20,7 @@ import { readState } from "../../src/services/permission-apply/state.js";
 import { withMigration017 } from "./migration-018-fixture.js";
 
 const issuer = "https://directory.example";
+const jwtSecret = "permission-apply-test-signing-secret";
 const prefix = "/api/admin/v1";
 const admin = { issuer, subject: "admin", email: "admin@example.test", name: "Directory Admin", admin: true, take_over: false, grants: [] };
 const keyDescription = { agent_id: "managed-key", name: "Managed key", scope: "write", access_scope: "branches", grants: [] } as const;
@@ -27,9 +33,10 @@ describe.each(["postgres", "sqlite"] as const)("permission apply on %s", backend
     adminKey: Awaited<ReturnType<typeof createAdminKey>>;
     branch: (title: string, parent?: string) => Promise<string>;
     flush: () => Promise<void>;
+    openStream: (userId: string) => Promise<IncomingMessage>;
   }) => Promise<void>) {
     const previousEnv = process.env;
-    process.env = { ...previousEnv, HISTORY_DAYS: "7", OIDC_ISSUER: issuer, OIDC_CLIENT_ID: "test",
+    process.env = { ...previousEnv, HISTORY_DAYS: "7", JWT_SECRET: jwtSecret, OIDC_ISSUER: issuer, OIDC_CLIENT_ID: "test",
       OIDC_CLIENT_SECRET: "test", OIDC_CALLBACK_URL: "https://atom.example/callback" };
     try {
       await withMigration017(backend, async (db, upgrade) => {
@@ -39,6 +46,22 @@ describe.each(["postgres", "sqlite"] as const)("permission apply on %s", backend
         app.addHook("onRoute", assertRouteAccessRule);
         const history = registerHistory(app, db)!;
         await app.register(adminRoutes, { prefix });
+        await app.register(async events => {
+          events.addHook("preHandler", authMiddleware);
+          await events.register(eventsRoutes);
+        });
+        const streams: IncomingMessage[] = [];
+        const openStream = async (userId: string) => {
+          const address = app.server.listening ? app.listeningOrigin : await app.listen({ host: "127.0.0.1", port: 0 });
+          const token = await new SignJWT({ id: userId }).setProtectedHeader({ alg: "HS256" })
+            .setExpirationTime("1h").sign(new TextEncoder().encode(jwtSecret));
+          const request = get(address + "/events", { headers: { authorization: "Bearer " + token } });
+          const [response] = await once(request, "response") as [IncomingMessage];
+          streams.push(response);
+          expect(response.statusCode).toBe(200);
+          response.resume();
+          return response;
+        };
         const adminKey = await createAdminKey(db, "Directory", null);
         const post = async (route: string, payload: object, status = 200, authenticated = true) => {
           const response = await app.inject({ method: "POST", url: prefix + route, payload,
@@ -51,8 +74,9 @@ describe.each(["postgres", "sqlite"] as const)("permission apply on %s", backend
           title, content: "", card_type: "knowledge", parent_node_id: parent,
         })).node_id;
         try {
-          await test({ db, database: db, post, adminKey, branch, flush: () => history.flush() });
+          await test({ db, database: db, post, adminKey, branch, openStream, flush: () => history.flush() });
         } finally {
+          streams.forEach(stream => stream.destroy());
           await app.close();
         }
       });
@@ -172,6 +196,86 @@ describe.each(["postgres", "sqlite"] as const)("permission apply on %s", backend
     expect(rows.filter(row => row.kind === "permission" && row.action === "POST " + prefix + "/permissions/apply")).toHaveLength(3);
   }));
 
+  test("shows adoption losses for manual principals and closes affected live streams", () => fixture(async ({ db, post, branch, openStream }) => {
+    const parent = await branch("Adopted branch");
+    const child = await branch("Inherited branch", parent);
+    const group = await post("/groups", { name: "Manual group" }, 201);
+    const direct = await insertUser(db, { email: "skipped@example.test", role: "editor" });
+    const member = await insertUser(db, { email: "member@example.test", role: "editor" });
+    const unaffected = await ensurePasswordAdminUser(db);
+    const key = await post("/keys", { ...keyDescription, grants: undefined }, 201);
+    await db.query("UPDATE users SET access_scope = 'branches' WHERE id IN ($1, $2)", [direct.id, member.id]);
+    await db.query("UPDATE agents SET api_managed = FALSE WHERE id = $1", [key.id]);
+    await db.query("INSERT INTO group_members (group_id, user_id) VALUES ($1, $2)", [group.id, member.id]);
+    await writeBranchGrant(db, parent, "user", direct.id, "write", "manual");
+    await writeBranchGrant(db, parent, "group", group.id, "read", "manual");
+    await writeBranchGrant(db, parent, "key", key.id, "write", "manual");
+    const state = await readState(db);
+    const adopt = state.grants.map(row => ({
+      id: row.id, node_id: parent, level: row.level,
+      subject: row.user_id ? "user" : row.group_id ? "group" : "key",
+      subject_id: row.user_id ?? row.group_id ?? row.key_id,
+    }));
+    const payload = {
+      people: [admin, { ...admin, subject: "skipped", email: direct.email, admin: false }],
+      keys: [], adopt,
+    };
+    const preview = await post("/permissions/preview", payload);
+    expect(preview.problems).toContainEqual(expect.objectContaining({ problem: "email_in_use", account_id: direct.id }));
+    const principals = [
+      { id: direct.id, subject: "user", before: "write" },
+      { id: member.id, subject: "user", before: "read" },
+      { id: key.id, subject: "key", before: "write" },
+    ] as const;
+    for (const { id, subject, before } of principals) {
+      for (const node of [parent, child]) {
+        expect(preview.changes).toContainEqual(expect.objectContaining({
+          id, subject, node_id: node, before, after: "none", direction: "loss",
+        }));
+        expect(await nodeAccessLevel(db, { id, subject, canWrite: true, accessScope: "branches" }, node)).toBe(before);
+      }
+    }
+    const directStream = await openStream(direct.id);
+    const groupStream = await openStream(member.id);
+    const unaffectedStream = await openStream(unaffected.id);
+    await post("/permissions/apply", { ...payload, fingerprint: preview.fingerprint });
+    for (const stream of [directStream, groupStream]) {
+      if (!stream.readableEnded) await once(stream, "end", { signal: AbortSignal.timeout(2000) });
+    }
+    expect(unaffectedStream.readableEnded).toBe(false);
+    for (const { id, subject } of principals) {
+      for (const node of [parent, child]) {
+        expect(await nodeAccessLevel(db, { id, subject, canWrite: true, accessScope: "branches" }, node)).toBe("none");
+      }
+    }
+  }));
+
+  test("marks Admin demotion, explains role shortfalls and refuses duplicate linked accounts", () => fixture(async ({ db, post, branch }) => {
+    const retained = await branch("Retained");
+    const other = await branch("Other");
+    const demoted = await post("/people", { issuer, subject: "demoted", email: "demoted@example.test",
+      name: "Demoted", role: "admin", access_scope: "branches" }, 201);
+    const editor = await insertUser(db, { email: "editor@example.test", role: "editor" });
+    await db.query("UPDATE users SET access_scope = 'branches' WHERE id = $1", [editor.id]);
+    for (const subject of ["editor", "alias"]) {
+      await db.query("INSERT INTO user_identities (issuer, subject, user_id, confirmed) VALUES ($1, $2, $3, TRUE)",
+        [issuer, subject, editor.id]);
+    }
+    await writeBranchGrant(db, retained, "user", demoted.id, "read", "manual");
+    const idealEditor = { ...admin, subject: "editor", email: editor.email };
+    const input = { people: [admin, idealEditor, { ...admin, subject: "demoted", email: demoted.email, admin: false }], keys: [] };
+    const preview = await post("/permissions/preview", input);
+    expect(preview.retained[0]).toMatchObject({ id: demoted.id, node_id: retained, access: "read", api_access_ends: true });
+    expect(preview.shortfalls).toContainEqual(expect.objectContaining({
+      id: editor.id, node_id: other, requested: "write", after: "none", reason: "role",
+    }));
+    const before = await readState(db);
+    const duplicate = { ...input, people: [...input.people, { ...idealEditor, subject: "alias", email: "alias@example.test" }] };
+    await post("/permissions/preview", duplicate, 400);
+    await post("/permissions/apply", { ...duplicate, fingerprint: preview.fingerprint }, 400);
+    expect(await readState(db)).toEqual(before);
+  }));
+
   test("skips conflicts and refuses malformed, stale, concurrent and failed applies", () => fixture(async ({ db, database, post, branch }) => {
     const node = await branch("Branch");
     const blocked = await insertUser(db, { email: "blocked@example.test", role: "viewer" });
@@ -240,7 +344,7 @@ describe.each(["postgres", "sqlite"] as const)("permission apply on %s", backend
       await releaseRecord;
       await tx.query("INSERT INTO groups (id, name) VALUES (NULL, NULL)");
     });
-    const rejected = expect(active).rejects.toThrow();
+    const failure = active.catch((error: unknown) => error);
     await Promise.race([enteredRecord, active]);
     try {
       await expect(applyPermissions(database, input, stale.preview.fingerprint, issuer, async () => {}))
@@ -248,7 +352,7 @@ describe.each(["postgres", "sqlite"] as const)("permission apply on %s", backend
     } finally {
       release();
     }
-    await rejected;
+    expect(await failure).toMatchObject({ code: backend === "sqlite" ? "SQLITE_CONSTRAINT_NOTNULL" : "23502" });
     expect(await readState(db)).toEqual(changed);
     const confirmed = await post("/permissions/preview", conflict);
     await post("/permissions/apply", { ...conflict, fingerprint: confirmed.fingerprint });
