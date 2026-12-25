@@ -55,3 +55,60 @@ Groups have no separate API or manual ownership. The API can rename groups creat
 API and manual grants can coexist on the same branch. The nearest grant for a subject applies. When both sources grant the same subject at the same node, the manual grant wins, including an explicit `none`. Permissions shows both sources. API grants are read-only in the dashboard, and an Admin can add a manual grant alongside them.
 
 With [activity history](history.md) enabled, Atom records changes with the admin key ID and name. History never includes generated secrets.
+
+## Preview and apply a complete permission description
+
+Use `POST /api/admin/v1/permissions/preview` to see what the full description would change. Send the same JSON to `POST /api/admin/v1/permissions/apply`, with the returned `fingerprint` added as a top-level property.
+
+```json
+{
+  "people": [
+    {
+      "issuer": "https://identity.example",
+      "subject": "directory-admin",
+      "email": "admin@example.test",
+      "name": "Directory Admin",
+      "admin": true,
+      "grants": []
+    },
+    {
+      "issuer": "https://identity.example",
+      "subject": "directory-editor",
+      "email": "editor@example.test",
+      "name": "Directory Editor",
+      "admin": false,
+      "grants": [
+        {"node_id": "cda2074f-eeb9-468b-800f-30782ef4fa90", "level": "write"}
+      ]
+    }
+  ],
+  "keys": [
+    {
+      "agent_id": "catalog-reader",
+      "name": "Catalog Reader",
+      "scope": "read",
+      "access_scope": "branches",
+      "grants": [
+        {"node_id": "cda2074f-eeb9-468b-800f-30782ef4fa90", "level": "read"}
+      ]
+    }
+  ],
+  "adopt": [
+    {
+      "id": "435fa3a9-3bda-4420-97f5-7c743b00fd60",
+      "node_id": "cda2074f-eeb9-468b-800f-30782ef4fa90",
+      "subject": "user",
+      "subject_id": "6ec218cb-a2ec-49ea-973e-afac7e09ca57",
+      "level": "write"
+    }
+  ]
+}
+```
+
+- **People** use the configured issuer and a stable subject. New and API-managed people receive the Admin or editor role and the Selected branches setting. The Admin role gives whole-tree access. Confirmed identities keep their existing account email. An omitted API-managed person is disabled. Manually managed linked people keep their role, access limit and active state, and can receive API grants. An eligible unlinked email match requires explicit `take_over: true`. Bulk takeover links the existing account, sets it to Selected branches, and shows any access loss. Pending links and the password account are protected.
+- **Keys** are existing API-managed agent keys. Create them through `POST /keys` first. A key limited to selected branches can have an empty grant list. This leaves it active with any applicable manual and public access. An omitted API-managed key is disabled and set to Selected branches. Manual grants remain available if the key is reactivated. Use `access_scope: "all"` with an empty grant list to explicitly give whole-tree access.
+- **Grants** list one entry per branch for each principal. `none` is an explicit grant level. Apply replaces all API grants. Manual grants, groups and memberships stay in place. The optional `adopt` array removes only matching manual grants, using the grant ID, node, subject and level returned by `GET /grants`. Omit `subject_id` for `everyone`.
+
+The preview includes `changes` with effective branch access before and after, losses first. `retained` shows extra access from an own grant, a group, the whole tree or a role, with entries marked `api_access_ends` first. `everyone` shows public access once per branch. `shortfalls` identifies where the description gives more access than the result. `accounts` lists creation, activation, deactivation, takeover and Admin role changes. `problems` lists skipped entries, including missing branches or keys, manual key name conflicts, email collisions, pending identity links and stale adoption records.
+
+A successful apply returns the preview it applied. If the description or current permission state has changed, Atom returns 409 with a fresh `preview` and leaves permissions as they were. Review that response before retrying. Malformed or repeated entries, a different issuer, and descriptions without an Admin are rejected with 400. A concurrent apply or a result without an active Admin returns 409. The permission writes and the apply summary in activity history commit together.

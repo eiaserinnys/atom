@@ -46,6 +46,7 @@ function isReadQuery(sql: string): boolean {
 export class SqliteAdapter implements DatabaseAdapter {
   readonly dbType = "sqlite" as const;
   private db: Database.Database;
+  private isolatedTransaction?: Promise<void>;
   private transactionTail: Promise<void> = Promise.resolve();
 
   constructor(dbPath: string) {
@@ -58,6 +59,11 @@ export class SqliteAdapter implements DatabaseAdapter {
     queryText: string,
     values?: unknown[]
   ): Promise<QueryResult<T>> {
+    while (this.isolatedTransaction) await this.isolatedTransaction;
+    return this.execute<T>(queryText, values);
+  }
+
+  private async execute<T extends QueryResultRow>(queryText: string, values?: unknown[]): Promise<QueryResult<T>> {
     const translated = translateQuery(queryText);
     const params = (values ?? []).map((value) =>
       typeof value === "boolean" ? (value ? 1 : 0) : value
@@ -84,15 +90,26 @@ export class SqliteAdapter implements DatabaseAdapter {
     }
   }
 
-  async transaction<T>(fn: (client: Queryable) => Promise<T>): Promise<T> {
-    const transaction = this.transactionTail.then(() => this.runTransaction(fn));
+  async transaction<T>(fn: (client: Queryable) => Promise<T>, options?: { isolateConnection?: boolean }): Promise<T> {
+    const transaction = this.transactionTail.then(async () => {
+      if (!options?.isolateConnection) return this.runTransaction(fn);
+      // Ordinary queries share the same connection and must wait for commit or rollback.
+      let release!: () => void;
+      this.isolatedTransaction = new Promise(resolve => { release = resolve; });
+      try {
+        return await this.runTransaction(fn);
+      } finally {
+        this.isolatedTransaction = undefined;
+        release();
+      }
+    });
     this.transactionTail = transaction.then(() => undefined, () => undefined);
     return transaction;
   }
 
   private async runTransaction<T>(fn: (client: Queryable) => Promise<T>): Promise<T> {
     const txClient: Queryable = {
-      query: (sql, vals) => this.query(sql, vals),
+      query: (sql, vals) => this.execute(sql, vals),
     };
 
     this.db.exec("BEGIN IMMEDIATE");

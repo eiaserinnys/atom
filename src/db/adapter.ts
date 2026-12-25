@@ -9,7 +9,7 @@ export interface Queryable {
 
 export interface DatabaseAdapter extends Queryable {
   readonly dbType: 'postgres' | 'sqlite';
-  transaction<T>(fn: (client: Queryable) => Promise<T>): Promise<T>;
+  transaction<T>(fn: (client: Queryable) => Promise<T>, options?: { isolateConnection?: boolean }): Promise<T>;
   close(): Promise<void>;
   runMigrations(migrationsDir: string): Promise<void>;
 }

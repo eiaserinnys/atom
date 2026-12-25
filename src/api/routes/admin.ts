@@ -8,6 +8,8 @@ import { deserializeBoolean } from "../../db/utils.js";
 import { countAdmins, findUserByConfirmedIdentity, lockActiveAdminChanges } from "../../db/queries/users.js";
 import { listPermissionBranches, permissionBranchExists, permissionSubjectExists, writeBranchGrant } from "../../db/queries/permissions.js";
 import { recordPermission } from "../../services/history/writer.js";
+import { applySchema, descriptionSchema } from "../../services/permission-apply/input.js";
+import { applyPermissions, previewPermissions } from "../../services/permission-apply/service.js";
 import { oidcEnabled } from "../auth-mode.js";
 import { requireAdminKey } from "../admin-key-auth.js";
 import { closePermissionEventConnections } from "./events.js";
@@ -95,6 +97,27 @@ export const adminRoutes: FastifyPluginAsync = async app => {
       return reply.code(500).send({ error: "Internal server error" });
     }
     return reply.code(status).send({ error: error.message, ...(error.account && { account: error.account }) });
+  });
+
+  const issuer = () => oidcEnabled() ? process.env.OIDC_ISSUER!.trim() : undefined;
+  app.post("/permissions/preview", async req =>
+    previewPermissions(getDb(), parse(descriptionSchema, req.body), issuer()));
+  app.post("/permissions/apply", async (req, reply) => {
+    const { fingerprint, ...input } = parse(applySchema, req.body);
+    const result = await applyPermissions(getDb(), input, fingerprint, issuer(), (tx, detail) =>
+      recordPermission(tx, req.method + " " + req.routeOptions.url, { subject: "admin_key", ...req.adminKey! }, undefined, detail));
+    if (result.stale) return reply.code(409).send({ error: "Permission preview is stale", preview: result.preview });
+    const narrowedUsers = new Set(result.preview.changes.flatMap(change =>
+      change.subject === "user" && change.direction === "loss" && change.id ? [change.id] : []));
+    for (const account of result.preview.accounts) {
+      if (account.subject === "user" && account.id && (account.is_active === false || account.admin_before)) narrowedUsers.add(account.id);
+    }
+    if (result.preview.everyone.some(entry => entry.before !== "none" && entry.after === "none")) {
+      closePermissionEventConnections();
+    } else {
+      for (const id of narrowedUsers) closePermissionEventConnections(id);
+    }
+    return result.preview;
   });
 
   app.get("/status", async () => ({ version: 1, oidc_issuer: oidcEnabled() ? process.env.OIDC_ISSUER!.trim() : null }));

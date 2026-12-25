@@ -9,16 +9,16 @@ export type BranchCaller = {
 
 export type AccessLevel = "none" | "read" | "write";
 
-function applicableGrantsSql(caller: BranchCaller) {
+function applicableGrantsSql(caller: BranchCaller, grants: "branch_grants" | "projected_grants" = "branch_grants") {
   const subjectGrants = caller.subject === "user"
     ? `SELECT g.node_id, 'user' AS subject_kind, g.user_id AS subject_id, g.level, g.source
-       FROM branch_grants g WHERE g.user_id = $1
+       FROM ${grants} g WHERE g.user_id = $1
        UNION ALL
        SELECT g.node_id, 'group', g.group_id, g.level, g.source
-       FROM group_members m JOIN branch_grants g ON g.group_id = m.group_id
+       FROM group_members m JOIN ${grants} g ON g.group_id = m.group_id
        WHERE m.user_id = $2`
     : `SELECT g.node_id, 'key' AS subject_kind, g.key_id AS subject_id, g.level, g.source
-       FROM branch_grants g WHERE g.key_id = $1`;
+       FROM ${grants} g WHERE g.key_id = $1`;
 
   return {
     values: caller.subject === "user" ? [caller.id, caller.id] : [caller.id],
@@ -26,7 +26,7 @@ function applicableGrantsSql(caller: BranchCaller) {
       ${subjectGrants}
       UNION ALL
       SELECT g.node_id, 'everyone', NULL, g.level, g.source
-      FROM branch_grants g WHERE g.everyone
+      FROM ${grants} g WHERE g.everyone
     )`,
   };
 }
@@ -34,8 +34,8 @@ function applicableGrantsSql(caller: BranchCaller) {
 /**
  * Descend from applicable grants to compute access for tree-wide read queries.
  */
-export function branchAccessSql(caller: BranchCaller) {
-  const { sql, values } = applicableGrantsSql(caller);
+export function branchAccessSql(caller: BranchCaller, grants?: "projected_grants") {
+  const { sql, values } = applicableGrantsSql(caller, grants);
   return {
     values,
     ctes: `${sql},

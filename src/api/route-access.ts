@@ -35,6 +35,7 @@ const routeRules = {
     "DELETE /api/admin/v1/groups/:id", "PUT /api/admin/v1/groups/:id/members/:userId",
     "GET /api/admin/v1/keys", "POST /api/admin/v1/keys", "PATCH /api/admin/v1/keys/:id",
     "POST /api/admin/v1/keys/:id/reissue", "GET /api/admin/v1/grants",
+    "POST /api/admin/v1/permissions/preview", "POST /api/admin/v1/permissions/apply",
     "PUT /api/admin/v1/grants", "DELETE /api/admin/v1/grants/:id",
   ],
   testOnly: ["DELETE /test/reset"],
@@ -70,5 +71,6 @@ export function assertRouteAccessRule({ method, url }: Pick<RouteOptions, "metho
 
 export function isReadRoute(method: string, url: string): boolean {
   if (method === "GET" && (url.startsWith("/api/admin/v1/") || url === "/api/config/admin-keys")) return true;
+  if (method === "POST" && url === "/api/admin/v1/permissions/preview") return true;
   return (routeRules.read as readonly string[]).includes(method + " " + url);
 }
