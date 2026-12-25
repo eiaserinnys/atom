@@ -50,6 +50,8 @@ Atom creates people with a confirmed OIDC identity. Supply the provider's exact 
 
 People and agent keys created here have `api_managed: true`. The API can update or turn off an account or agent key only while it is API-managed. An Admin can edit settings in Atom, which returns those settings to manual control.
 
+Groups have no separate API or manual ownership. The API can rename groups created by hand, change their members, and delete them unless they have a manual grant.
+
 API and manual grants can coexist on the same branch. The nearest grant for a subject applies. When both sources grant the same subject at the same node, the manual grant wins, including an explicit `none`. Permissions shows both sources. API grants are read-only in the dashboard, and an Admin can add a manual grant alongside them.
 
 With [activity history](history.md) enabled, Atom records changes with the admin key ID and name. History never includes generated secrets.

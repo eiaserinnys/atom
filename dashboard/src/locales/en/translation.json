@@ -229,7 +229,7 @@
     "new_group_name": "New group name",
     "create_group": "Create group",
     "branch": "Branch",
-    "precedence": "The nearest grant for each subject applies. A manual grant wins on the same branch.",
+    "precedence": "The nearest grant for each subject applies. A manual grant wins on the same branch. A grant to another subject, such as a group or everyone, can still give access.",
     "remove": "Remove",
     "grant_level": "Grant level",
     "save_grant": "Save grant",

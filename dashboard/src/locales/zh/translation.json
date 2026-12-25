@@ -102,7 +102,7 @@
     "new_group_name": "新组名称",
     "create_group": "创建组",
     "branch": "分支",
-    "precedence": "每个对象采用最近的授权。同一分支上，手动授权优先。",
+    "precedence": "每个对象采用最近的授权。同一分支上，手动授权优先。授予其他对象（如组或所有人）的权限仍可能允许访问。",
     "remove": "移除",
     "grant_level": "权限级别",
     "save_grant": "保存授权",

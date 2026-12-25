@@ -1,17 +1,19 @@
 import type { Queryable } from '../queryable.js';
+import { deserializeBoolean } from '../utils.js';
 import type { AccessLevel, BranchCaller } from '../../services/access/branch-access.js';
 
 export async function listPermissionSubjects(db: Queryable) {
   const [people, keys, groups, members, grants] = await Promise.all([
-    db.query<{ id: string; name: string; email: string; role: string; access_scope: BranchCaller['accessScope'] }>(
+    db.query<{ id: string; name: string; email: string; role: string; access_scope: BranchCaller['accessScope']; api_managed: unknown }>(
       "SELECT id, COALESCE(display_name, email) AS name, email, role, access_scope, api_managed FROM users WHERE is_active = TRUE ORDER BY name"),
-    db.query<{ id: string; name: string; agent_id: string; scope: string; access_scope: BranchCaller['accessScope'] }>(
+    db.query<{ id: string; name: string; agent_id: string; scope: string; access_scope: BranchCaller['accessScope']; api_managed: unknown }>(
       "SELECT id, COALESCE(display_name, agent_id) AS name, agent_id, scope, access_scope, api_managed FROM agents WHERE is_active = TRUE ORDER BY name"),
     db.query<{ id: string; name: string }>("SELECT id, name FROM groups ORDER BY name"),
     db.query<{ group_id: string; user_id: string }>("SELECT group_id, user_id FROM group_members"),
     db.query("SELECT * FROM branch_grants ORDER BY id"),
   ]);
-  return { people: people.rows, keys: keys.rows, groups: groups.rows, members: members.rows, grants: grants.rows };
+  const withBooleans = <T extends { api_managed: unknown }>(row: T) => ({ ...row, api_managed: deserializeBoolean(row.api_managed) });
+  return { people: people.rows.map(withBooleans), keys: keys.rows.map(withBooleans), groups: groups.rows, members: members.rows, grants: grants.rows };
 }
 
 export async function setAccessScope(db: Queryable, subject: BranchCaller['subject'], id: string, scope: BranchCaller['accessScope']) {
