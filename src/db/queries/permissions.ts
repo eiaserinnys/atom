@@ -10,10 +10,16 @@ export async function listPermissionSubjects(db: Queryable) {
       "SELECT id, COALESCE(display_name, agent_id) AS name, agent_id, scope, access_scope, api_managed FROM agents WHERE is_active = TRUE ORDER BY name"),
     db.query<{ id: string; name: string }>("SELECT id, name FROM groups ORDER BY name"),
     db.query<{ group_id: string; user_id: string }>("SELECT group_id, user_id FROM group_members"),
-    db.query("SELECT * FROM branch_grants ORDER BY id"),
+    db.query<{ everyone: unknown }>("SELECT * FROM branch_grants ORDER BY id"),
   ]);
   const withBooleans = <T extends { api_managed: unknown }>(row: T) => ({ ...row, api_managed: deserializeBoolean(row.api_managed) });
-  return { people: people.rows.map(withBooleans), keys: keys.rows.map(withBooleans), groups: groups.rows, members: members.rows, grants: grants.rows };
+  return {
+    people: people.rows.map(withBooleans),
+    keys: keys.rows.map(withBooleans),
+    groups: groups.rows,
+    members: members.rows,
+    grants: grants.rows.map(row => ({ ...row, everyone: deserializeBoolean(row.everyone) })),
+  };
 }
 
 export async function setAccessScope(db: Queryable, subject: BranchCaller['subject'], id: string, scope: BranchCaller['accessScope']) {
@@ -53,7 +59,7 @@ export async function writeBranchGrant(
 type Branch = { id: string; parent_node_id: string | null; title: string };
 
 export async function listPermissionBranches(db: Queryable, parent: string | null) {
-  const result = await db.query<Branch & { has_children: boolean }>(
+  const result = await db.query<Branch & { has_children: unknown }>(
     `SELECT n.id, n.parent_node_id, c.title, EXISTS (
        SELECT 1 FROM tree_nodes child WHERE child.parent_node_id = n.id AND child.is_symlink = FALSE
      ) AS has_children
@@ -62,7 +68,7 @@ export async function listPermissionBranches(db: Queryable, parent: string | nul
      ORDER BY c.title, n.id`,
     parent === null ? [] : [parent],
   );
-  return result.rows;
+  return result.rows.map(row => ({ ...row, has_children: deserializeBoolean(row.has_children) }));
 }
 
 export async function permissionBranchExists(db: Queryable, nodeId: string) {

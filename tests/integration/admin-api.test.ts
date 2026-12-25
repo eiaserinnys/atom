@@ -90,8 +90,12 @@ describe.each(["postgres", "sqlite"] as const)("admin API on %s", backend => {
           expect(rename.json()).toMatchObject({ name: "Provisioning" });
           const root = await createCard({ title: "Managed branch", content: "", card_type: "knowledge" });
           const child = await createCard({ title: "Child branch", content: "", card_type: "knowledge", parent_node_id: root.node_id });
-          expect(await call("GET", "/nodes", 200)).toContainEqual(expect.objectContaining({ id: root.node_id, title: "Managed branch" }));
-          expect(await call("GET", "/nodes?parent=" + root.node_id, 200)).toContainEqual(expect.objectContaining({ id: child.node_id }));
+          const roots = await call("GET", "/nodes", 200);
+          expect(roots).toContainEqual(expect.objectContaining({ id: root.node_id, title: "Managed branch" }));
+          expect(roots.find((node: { id: string }) => node.id === root.node_id)?.has_children).toBe(true);
+          const children = await call("GET", "/nodes?parent=" + root.node_id, 200);
+          expect(children).toContainEqual(expect.objectContaining({ id: child.node_id }));
+          expect(children.find((node: { id: string }) => node.id === child.node_id)?.has_children).toBe(false);
 
           const person = { issuer: "https://identity.example", subject: "stable-subject", email: editor.email,
             name: "Managed editor", access_scope: "branches" };
