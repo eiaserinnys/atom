@@ -17,6 +17,8 @@ export interface Card {
   updated_at: string;
   created_by: string | null;
   updated_by: string | null;
+  updated_by_user_id?: string | null;
+  updated_by_key_id?: string | null;
 }
 
 export interface TreeNode {

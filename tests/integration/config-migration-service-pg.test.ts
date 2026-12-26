@@ -334,3 +334,36 @@ it("carries branch permissions, identities, creators, move requests and history"
     await pg.query("DELETE FROM history_entries WHERE id = $1", [id]);
   }
 });
+
+it("copies last editors, ordered revisions and deleted positions, then continues the sequence", async () => {
+  const source = new Database(sqlitePath);
+  try {
+    source.prepare("UPDATE cards SET updated_by_user_id=?, updated_by_key_id=?").run(sourceUser, agentId);
+    source.prepare("INSERT INTO card_revisions (id,seq,card_id,version,kind,written_at) VALUES (?,4,?,1,'create',CURRENT_TIMESTAMP)")
+      .run(nodeId, cardId);
+    source.prepare(`INSERT INTO card_revisions (id,seq,card_id,version,kind,written_at,deletion_id,tags,"references",had_own_grants)
+      VALUES (?,9,?,1,'delete',CURRENT_TIMESTAMP,?,'["sample"]',?,1)`).run(cardId, cardId, nodeId, JSON.stringify([cardId]));
+    for (const [id, position] of [[nodeId, "b"], [cardId, "a"]]) {
+      source.prepare("INSERT INTO deleted_nodes (deletion_id,node_id,card_id,position,is_symlink) VALUES (?,?,?,?,1)")
+        .run(nodeId, id, cardId, position);
+    }
+  } finally {
+    source.close();
+  }
+  const pg = getIntegrationTestPool();
+  try {
+    expect(await migrate()).toEqual({ ok: true });
+    expect((await pg.query("SELECT updated_by_user_id, updated_by_key_id FROM cards")).rows)
+      .toEqual([{ updated_by_user_id: sourceUser, updated_by_key_id: agentId }]);
+    await pg.query("INSERT INTO card_revisions (card_id,version,kind,written_at) VALUES ($1,1,'move',NOW())", [cardId]);
+    expect((await pg.query("SELECT seq::int, kind FROM card_revisions ORDER BY seq")).rows)
+      .toEqual([{ seq: 4, kind: "create" }, { seq: 9, kind: "delete" }, { seq: 10, kind: "move" }]);
+    expect((await pg.query('SELECT tags, "references", had_own_grants FROM card_revisions WHERE seq=9')).rows)
+      .toEqual([{ tags: ["sample"], references: [cardId], had_own_grants: true }]);
+    expect((await pg.query("SELECT node_id, is_symlink FROM deleted_nodes WHERE deletion_id=$1 ORDER BY position", [nodeId])).rows)
+      .toEqual([{ node_id: cardId, is_symlink: true }, { node_id: nodeId, is_symlink: true }]);
+  } finally {
+    await pg.query("DELETE FROM deleted_nodes WHERE deletion_id=$1", [nodeId]);
+    await pg.query("DELETE FROM card_revisions WHERE card_id=$1", [cardId]);
+  }
+});
