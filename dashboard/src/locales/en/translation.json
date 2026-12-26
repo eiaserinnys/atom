@@ -512,7 +512,9 @@
     "cards_deleted_links": "Cards to be deleted: {{total}}. Links in other places deleted with them: {{links}}. People with access can bring the cards back from Deleted cards for up to 30 days.",
     "link_card_stays": "The original card stays.",
     "cards_unknown": "Cards of this item and everything below it will be deleted, together with their links in other places. People with access can bring the cards back from Deleted cards for up to 30 days.",
-    "cards_unknown_link": "If this link is the last place of its card, the card will also be deleted. Atom can keep deleted cards for up to 30 days.",
+    "cards_permanent": "Cards to be deleted: {{total}}. Cards deleted through their last link are permanently deleted and cannot be restored.",
+    "cards_permanent_links": "Cards to be deleted: {{total}}. Links in other places deleted with them: {{links}}. Cards deleted through their last link are permanently deleted and cannot be restored.",
+    "cards_unknown_link": "Cards deleted through their last link are permanently deleted and cannot be restored.",
     "confirm_btn": "Delete"
   },
   "login": {

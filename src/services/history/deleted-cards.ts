@@ -141,6 +141,7 @@ async function planBranch(db: Queryable, top: Deletion, missing: boolean, caller
   const cards = [];
   const queue = [byId.get(top.home_node_id)!, ...rows.filter(n =>
     n.node_id !== top.home_node_id && (!n.parent_node_id || !byId.has(n.parent_node_id)))];
+  const reachableLinks = new Set<string>();
   const attached = new Set<string>();
   for (const n of queue) {
     queue.push(...children.get(n.node_id) ?? []);
@@ -152,7 +153,7 @@ async function planBranch(db: Queryable, top: Deletion, missing: boolean, caller
       if (!reachable && !n.is_symlink) return null;
     }
     if (n.is_symlink) {
-      if (reachable) attached.add(n.node_id);
+      if (reachable) reachableLinks.add(n.node_id);
       continue;
     }
     if (caller?.accessScope === "branches" && n.placed &&
@@ -160,15 +161,17 @@ async function planBranch(db: Queryable, top: Deletion, missing: boolean, caller
     const restore = !!(reachable && n.revision && !n.live && !n.newer);
     if (restore) nodes.push(n);
     if (restore || n.placed) attached.add(n.node_id);
-    cards.push({ id: n.card_id, title: n.title, parent: internal ? byId.get(n.parent_node_id!)!.card_id : null,
+    cards.push({ id: n.card_id, title: n.title, parent: internal && !byId.get(n.parent_node_id!)!.is_symlink
+      ? byId.get(n.parent_node_id!)!.card_id : null,
       restore, live: !!n.live, warning: warnings.has(n.node_id), missing: !!n.parent_node_id && !n.parent_live,
       single: !!n.revision && !n.live && !n.newer && (caller?.accessScope !== "branches" || n.node_id === top.home_node_id) });
   }
   const confirmation = {
-    deletion: top.deletion_id, parent: top.live_home ?? (missing ? "missing" : top.parent_node_id),
+    deletion: top.deletion_id, liveParent: top.live_home ? top.live_parent : null,
+    parent: top.live_home ?? (missing ? "missing" : top.parent_node_id),
     cards: cards.map(({ id, restore, live, warning, single }) => ({ id, restore, live, warning, single })),
   };
-  return { view: { cards, confirmation }, nodes, links: rows.filter(n => n.is_symlink && !n.placed), attached };
+  return { view: { cards, confirmation }, nodes, links: rows.filter(n => n.is_symlink && !n.placed), reachableLinks };
 }
 
 type Candidate = { row: Deletion; missing: boolean; warning: boolean };
@@ -276,7 +279,7 @@ export async function restoreCard(id: string, caller?: BranchCaller, destination
     if (branch) {
       for (const link of branch.plan.links) {
         const home = await selectCanonicalNodeByCardId(tx, link.card_id);
-        if (!branch.plan.attached.has(link.node_id) || !home ||
+        if (!branch.plan.reachableLinks.has(link.node_id) || !home ||
             (caller && await nodeAccessLevel(tx, caller, home.id) === "none")) {
           omitted = true;
           continue;

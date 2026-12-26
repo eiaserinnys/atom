@@ -86,8 +86,11 @@ export function DeletedCardsPage({ admin, onClose }: { admin: boolean; onClose: 
             {admin && <EraseVersions id={row.id} title={row.title} deleted disabled={restore.isPending} onErased={adjustPage} />}
           </div>
         </li>;
+        // A saved link has no preview row. Keep disconnected cards visible at the root.
+        const ids = new Set(branch.cards.map(card => card.id));
         function subtree(parent: string | null): ReactNode {
-          const children = branch!.cards.filter(card => card.parent === parent);
+          const children = branch!.cards.filter(card => card.parent === parent ||
+            (parent === null && card.parent !== null && !ids.has(card.parent)));
           if (!children.length) return null;
           return <ul className={parent ? 'border-s border-border ps-3' : ''}>
             {children.map(card => <li key={card.id}>

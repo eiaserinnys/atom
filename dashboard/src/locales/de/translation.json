@@ -312,7 +312,9 @@
     "cards_deleted_links": "Gelöscht werden {{total}} Karten und {{links}} Links an anderen Stellen. Personen mit Zugriff können die Karten bis zu 30 Tage lang unter „Gelöschte Karten“ wiederherstellen.",
     "link_card_stays": "Die Originalkarte bleibt erhalten.",
     "cards_unknown": "Die Karten dieses Eintrags und aller Untereinträge werden samt Links an anderen Stellen gelöscht. Personen mit Zugriff können die Karten bis zu 30 Tage lang unter „Gelöschte Karten“ wiederherstellen.",
-    "cards_unknown_link": "Ist dies der letzte Link zur Karte, wird auch die Karte gelöscht. Atom kann gelöschte Karten bis zu 30 Tage aufbewahren.",
+    "cards_permanent": "Gelöscht werden {{total}} Karten. Wird der letzte Link einer Karte entfernt, wird sie endgültig gelöscht und kann nicht wiederhergestellt werden.",
+    "cards_permanent_links": "Gelöscht werden {{total}} Karten und {{links}} Links an anderen Stellen. Wird der letzte Link einer Karte entfernt, wird sie endgültig gelöscht und kann nicht wiederhergestellt werden.",
+    "cards_unknown_link": "Wird der letzte Link einer Karte entfernt, wird sie endgültig gelöscht und kann nicht wiederhergestellt werden.",
     "confirm_btn": "Löschen"
   },
   "login": {

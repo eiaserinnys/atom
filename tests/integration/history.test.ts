@@ -288,7 +288,7 @@ describe.each(["postgres", "sqlite"] as const)("Atom history on %s", backend => 
 });
 
 describe.each(["postgres", "sqlite"] as const)("whole deletion on %s", backend => {
-  test.each(["identity", "stale", "access", "erased subtree", "live top", "live access"])("%s", async scenario => {
+  test.each(["link descendants", "identity", "stale", "access", "erased subtree", "live top", "live access"])("%s", async scenario => {
     const env = process.env;
     process.env = { ...env, HISTORY_DAYS: "7" };
     try {
@@ -335,7 +335,18 @@ describe.each(["postgres", "sqlite"] as const)("whole deletion on %s", backend =
         expect((await deletedCards(owner)).items).toHaveLength(1);
         const initial = await preview();
         expect(initial.cards).toHaveLength(4);
-        if (scenario === "identity") {
+        if (scenario === "link descendants") {
+          // Reproduce a legacy snapshot with a canonical child and a link below a link.
+          await db.query(
+            "UPDATE deleted_nodes SET parent_node_id = (SELECT node_id FROM deleted_nodes WHERE card_id = $1 AND is_symlink) WHERE node_id = $2 OR (card_id = $3 AND is_symlink)",
+            [other.card.id, leaf.node_id, side.card.id]);
+          const shown = await preview();
+          expect(shown.cards.find(c => c.id === leaf.card.id)).toMatchObject({
+            parent: null, restore: false, single: true, missing: true,
+          });
+          expect(await bring(shown.confirmation)).toMatchObject({ restored: 3, links_omitted: true });
+          expect(await restoreCard(leaf.card.id, owner, shared.node_id)).toMatchObject({ restored: 1 });
+        } else if (scenario === "identity") {
           const app = Fastify();
           app.addHook("preHandler", async req => { req.mutationCaller = owner; });
           app.register(cardRoutes);
@@ -380,7 +391,9 @@ describe.each(["postgres", "sqlite"] as const)("whole deletion on %s", backend =
             const url = "/cards/" + root.card.id + "/restore";
             const post = (branch?: unknown) => app.inject({ method: "POST", url, payload: { branch } });
             expect((await post()).statusCode).toBe(200);
+            const live = (await preview()).confirmation;
             await moveNode(root.node_id, { parent_node_id: other.node_id }, owner);
+            expect((await post(live)).statusCode).toBe(409);
             const saved = await state();
             expect((await post(initial.confirmation)).statusCode).toBe(409);
             expect(await state()).toEqual(saved);

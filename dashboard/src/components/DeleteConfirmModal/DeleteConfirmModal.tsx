@@ -46,7 +46,9 @@ function renderDeletionNotice(preview: DeletePreviewState | undefined, isSymlink
       <AlertTriangle className="w-4 h-4 shrink-0 text-[var(--amber)]" strokeWidth={1.75} />
       {preview?.status === 'ready'
         ? t(
-            preview.deletedLinkCount > 0 ? 'delete_modal.cards_deleted_links' : 'delete_modal.cards_deleted',
+            isSymlink
+              ? preview.deletedLinkCount > 0 ? 'delete_modal.cards_permanent_links' : 'delete_modal.cards_permanent'
+              : preview.deletedLinkCount > 0 ? 'delete_modal.cards_deleted_links' : 'delete_modal.cards_deleted',
             { total: preview.deletedCardCount, links: preview.deletedLinkCount },
           )
         : t(unknownKey)}

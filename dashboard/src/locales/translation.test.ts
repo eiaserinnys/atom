@@ -20,8 +20,9 @@ describe('translations', () => {
     it(lang + ' matches the delete dialog keys and placeholders', () => {
       const modal = leaves(dictionary.delete_modal)
       expect(Object.keys(modal).sort()).toEqual(Object.keys(en.delete_modal).sort())
-      expect(modal).not.toHaveProperty('cards_permanent')
-      expect(modal).not.toHaveProperty('cards_permanent_links')
+      expect(modal).toHaveProperty('cards_permanent')
+      expect(modal).toHaveProperty('cards_permanent_links')
+      expect(modal.cards_unknown_link).not.toContain('30')
       const fields = (text: string) => (text.match(/{{[^}]+}}/g) ?? []).sort()
       for (const [key, value] of Object.entries(en.delete_modal))
         expect(fields(modal[key])).toEqual(fields(value))

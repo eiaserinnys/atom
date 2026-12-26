@@ -312,7 +312,9 @@
     "cards_deleted_links": "Serão excluídos {{total}} cartões e {{links}} links em outros locais. Quem tem acesso pode restaurar os cartões em “Cartões excluídos” por até 30 dias.",
     "link_card_stays": "O cartão original permanece.",
     "cards_unknown": "Os cartões deste item e de todos os itens abaixo dele serão excluídos com seus links em outros locais. Quem tem acesso pode restaurar os cartões em “Cartões excluídos” por até 30 dias.",
-    "cards_unknown_link": "Se este link for o último local do cartão, o cartão também será excluído. O Atom pode manter cartões excluídos por até 30 dias.",
+    "cards_permanent": "Serão excluídos {{total}} cartões. Ao excluir o último link de um cartão, ele é excluído permanentemente e não pode ser restaurado.",
+    "cards_permanent_links": "Serão excluídos {{total}} cartões e {{links}} links em outros locais. Ao excluir o último link de um cartão, ele é excluído permanentemente e não pode ser restaurado.",
+    "cards_unknown_link": "Ao excluir o último link de um cartão, ele é excluído permanentemente e não pode ser restaurado.",
     "confirm_btn": "Excluir"
   },
   "login": {

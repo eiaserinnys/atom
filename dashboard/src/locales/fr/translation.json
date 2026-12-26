@@ -312,7 +312,9 @@
     "cards_deleted_links": "Cartes à supprimer : {{total}}. Liens supprimés ailleurs : {{links}}. Les personnes autorisées peuvent restaurer les cartes depuis « Cartes supprimées » pendant 30 jours au maximum.",
     "link_card_stays": "La carte d'origine est conservée.",
     "cards_unknown": "Les cartes de cet élément et de ses descendants seront supprimées avec leurs liens situés ailleurs. Les personnes autorisées peuvent restaurer les cartes depuis « Cartes supprimées » pendant 30 jours au maximum.",
-    "cards_unknown_link": "Si ce lien est le dernier emplacement de la carte, celle-ci sera aussi supprimée. Atom peut conserver les cartes supprimées pendant 30 jours au maximum.",
+    "cards_permanent": "Cartes à supprimer : {{total}}. La suppression du dernier lien d’une carte la supprime définitivement, sans possibilité de restauration.",
+    "cards_permanent_links": "Cartes à supprimer : {{total}}. Liens supprimés ailleurs : {{links}}. La suppression du dernier lien d’une carte la supprime définitivement, sans possibilité de restauration.",
+    "cards_unknown_link": "La suppression du dernier lien d’une carte la supprime définitivement, sans possibilité de restauration.",
     "confirm_btn": "Supprimer"
   },
   "login": {

@@ -312,7 +312,9 @@
     "cards_deleted_links": "Se eliminarán {{total}} tarjetas y {{links}} enlaces en otros lugares. Quienes tengan acceso podrán recuperar las tarjetas desde «Tarjetas eliminadas» durante un máximo de 30 días.",
     "link_card_stays": "La tarjeta original se conserva.",
     "cards_unknown": "Se eliminarán las tarjetas de este elemento y de todos sus descendientes, junto con sus enlaces en otros lugares. Quienes tengan acceso podrán recuperar las tarjetas desde «Tarjetas eliminadas» durante un máximo de 30 días.",
-    "cards_unknown_link": "Si este enlace es la última ubicación de la tarjeta, también se eliminará la tarjeta. Atom puede conservar las tarjetas eliminadas hasta 30 días.",
+    "cards_permanent": "Se eliminarán {{total}} tarjetas. Al eliminar el último enlace de una tarjeta, esta se elimina para siempre y no se puede recuperar.",
+    "cards_permanent_links": "Se eliminarán {{total}} tarjetas y {{links}} enlaces en otros lugares. Al eliminar el último enlace de una tarjeta, esta se elimina para siempre y no se puede recuperar.",
+    "cards_unknown_link": "Al eliminar el último enlace de una tarjeta, esta se elimina para siempre y no se puede recuperar.",
     "confirm_btn": "Eliminar"
   },
   "login": {

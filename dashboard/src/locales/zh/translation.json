@@ -361,7 +361,9 @@
     "cards_deleted_links": "将删除 {{total}} 张卡片和其他位置的 {{links}} 个链接。有权限的人可在最多 30 天内从“已删除的卡片”恢复卡片。",
     "link_card_stays": "原卡片会保留。",
     "cards_unknown": "将删除此项及其下方所有卡片，以及它们在其他位置的链接。有权限的人可在最多 30 天内从“已删除的卡片”恢复卡片。",
-    "cards_unknown_link": "如果这是卡片的最后一个位置，卡片也将被删除。Atom 最多可保留已删除的卡片 30 天。",
+    "cards_permanent": "将删除 {{total}} 张卡片。删除卡片的最后一个链接会永久删除该卡片，无法恢复。",
+    "cards_permanent_links": "将删除 {{total}} 张卡片和其他位置的 {{links}} 个链接。删除卡片的最后一个链接会永久删除该卡片，无法恢复。",
+    "cards_unknown_link": "删除卡片的最后一个链接会永久删除该卡片，无法恢复。",
     "confirm_btn": "删除"
   },
   "login": {
