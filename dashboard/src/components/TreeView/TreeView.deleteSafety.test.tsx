@@ -193,7 +193,7 @@ describe('TreeView delete confirmation safety', () => {
     await eventually(() => expect(button(english.delete_modal.confirm_btn).disabled).toBe(false));
     expect(container.textContent).toContain(english.delete_modal.title_link);
     expect(container.textContent).toContain(linkSentence);
-    expect(container.textContent).toContain(english.delete_modal.cards_deleted.replace('{{total}}', '1'));
+    expect(container.textContent).toContain(english.delete_modal.cards_permanent.replace('{{total}}', '1'));
   });
 
   test('a symlink whose card has another place says the original card stays and shows no recovery notice', async () => {
@@ -215,7 +215,7 @@ describe('TreeView delete confirmation safety', () => {
     await openSymlinkDeleteConfirmation();
 
     await eventually(() => expect(container.textContent).toContain(
-      english.delete_modal.cards_deleted.replace('{{total}}', '1')
+      english.delete_modal.cards_permanent.replace('{{total}}', '1')
     ));
     expect(container.textContent).toContain(linkSentence);
     expect(container.textContent).not.toContain(english.delete_modal.link_card_stays);
