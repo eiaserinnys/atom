@@ -138,19 +138,44 @@ export async function explainNodeAccess(db: Queryable, caller: BranchCaller, nod
        FROM ancestors a JOIN tree_nodes n ON n.id = a.parent_node_id
        WHERE a.visited NOT LIKE '%|' || CAST(n.id AS TEXT) || '|%'
      ),
-     ranked AS (
+     ${nearestGrantsSql(caller)}`,
+    [...values, nodeId],
+  );
+  return { level: rows[0]?.level === 2 ? 'write' : rows[0]?.level === 1 ? 'read' : 'none', wholeTree: false, grants: rows };
+}
+
+// Both present and saved paths rank the nearest rule independently per subject.
+function nearestGrantsSql(caller: BranchCaller, saved = false) {
+  return `ranked AS (
        SELECT CASE g.level WHEN 'write' THEN ${caller.canWrite ? 2 : 1} WHEN 'read' THEN 1 ELSE 0 END AS level,
               g.subject_kind, g.subject_id, g.node_id AS grant_node_id,
               ROW_NUMBER() OVER (PARTITION BY g.subject_kind, g.subject_id
                 ORDER BY a.distance, CASE g.source WHEN 'manual' THEN 0 ELSE 1 END) AS proximity
        FROM ancestors a JOIN applicable_grants g ON g.node_id = a.id
+       ${saved ? "WHERE a.distance > 0 OR g.level = 'none'" : ""}
      ),
      nearest AS (
        SELECT level, subject_kind, subject_id, grant_node_id FROM ranked WHERE proximity = 1
      )
      SELECT level, subject_kind, subject_id, grant_node_id FROM nearest
-     WHERE level = (SELECT MAX(level) FROM nearest)`,
-    [...values, nodeId],
+     WHERE ${saved ? "level > 0" : "level = (SELECT MAX(level) FROM nearest)"}`;
+}
+
+// Positive grants on the card itself only govern current access. A denial
+// there still overrides inheritance for the same subject on the saved path.
+export async function nearestSavedGrant(db: Queryable, caller: BranchCaller, place: string, saved: string[]) {
+  const { sql, values } = applicableGrantsSql(caller);
+  const path = [place, ...saved];
+  const tuples = path.map((_, i) => `(CAST($${values.length + i + 1} AS TEXT), ${i})`);
+  const { rows } = await db.query<{ grant_node_id: string }>(
+    `WITH ${sql},
+     path(node_id, distance) AS (VALUES ${tuples.join(", ")}),
+     ancestors AS (
+       SELECT n.id, p.distance FROM path p JOIN tree_nodes n ON CAST(n.id AS TEXT) = p.node_id
+     ),
+     ${nearestGrantsSql(caller, true)}`,
+    [...values, ...path],
   );
-  return { level: rows[0]?.level === 2 ? 'write' : rows[0]?.level === 1 ? 'read' : 'none', wholeTree: false, grants: rows };
+  const readable = new Set(rows.map(row => row.grant_node_id));
+  return saved.findIndex(id => readable.has(id));
 }

@@ -102,7 +102,8 @@ export async function updateCard(
   idOrInput: string | UpdateCardInput,
   inputOrExpected?: UpdateCardInput | number,
   expectedVersionOrUndefined?: number,
-  caller?: BranchCaller
+  caller?: BranchCaller,
+  revertedToVersion?: number
 ): Promise<UpdateCardServiceResult> {
   // Support updateCard(id, input, expectedVersion?) and updateCard(agentId, id, input, expectedVersion?).
   let agentId: string | null;
@@ -136,7 +137,7 @@ export async function updateCard(
       references = await preserveHiddenReferences(client, caller, id, input.references);
     }
     const revisions = await hasRevisionColumns(client, getDb().dbType);
-    if (revisions) await recordRevision(client, { kind: "edit", cardId: id, expectedVersion }, caller);
+    if (revisions) await recordRevision(client, { kind: "edit", cardId: id, expectedVersion, revertedToVersion }, caller);
     const updated = await updateCardById(
       client, id, { ...input, references }, contentChanged, agentId ?? undefined, expectedVersion, revisions ? caller : null,
     );

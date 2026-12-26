@@ -57,7 +57,7 @@ export function parseUpdateCardBody(rawBody: unknown): { input: UpdateCardInput;
   expectType("references", !("references" in body) || (Array.isArray(body["references"])), "an array of UUIDs");
   expectType("tags", tags === undefined || (Array.isArray(tags) && tags.every((tag) => typeof tag === "string")), "an array of strings");
   expectType("content_timestamp", contentTimestamp === undefined || typeof contentTimestamp === "string", "a string");
-  expectType("expected_version", expectedVersion === undefined || Number.isInteger(expectedVersion), "an integer");
+  validateExpectedVersion(expectedVersion);
 
   const input: UpdateCardInput = {};
   if ("title" in body) input.title = body["title"] as string;
@@ -69,4 +69,8 @@ export function parseUpdateCardBody(rawBody: unknown): { input: UpdateCardInput;
     if (value !== undefined) input[field] = value;
   }
   return { input, expectedVersion: expectedVersion as number | undefined };
+}
+
+export function validateExpectedVersion(value: unknown): void {
+  expectType("expected_version", value === undefined || Number.isInteger(value), "an integer");
 }

@@ -1,3 +1,4 @@
+import { registerVersions } from "./card-versions.js";
 import { getDb } from "../../db/client.js";
 import { readDatabase } from "../../services/access/read-database.js";
 import type { FastifyInstance } from "fastify";
@@ -10,10 +11,11 @@ import {
 } from "../../services/card.service.js";
 import { cardNotFound, versionConflictMessage } from "../../services/service-errors.js";
 import { registerServiceErrors } from "../service-errors-http.js";
-import { parseCreateCardBody } from "./card-body.js";
+import { parseCreateCardBody, validateExpectedVersion } from "./card-body.js";
 
 export async function cardRoutes(app: FastifyInstance): Promise<void> {
   registerServiceErrors(app);
+  registerVersions(app);
 
   // GET /cards/:id
   app.get<{ Params: { id: string } }>("/cards/:id", async (req, reply) => {
@@ -31,6 +33,7 @@ export async function cardRoutes(app: FastifyInstance): Promise<void> {
   // PUT /cards/:id
   app.put<{ Params: { id: string } }>("/cards/:id", async (req, reply) => {
     const body = req.body as Record<string, unknown>;
+    validateExpectedVersion(body["expected_version"]);
     const updated = await updateCard(null, req.params.id, {
       title: body["title"] as string | undefined,
       content: body["content"] as string | null | undefined,

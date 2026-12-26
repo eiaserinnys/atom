@@ -51,6 +51,11 @@ const routeRules = {
     "GET /api/unfurl/adapters",
   ],
   createAtParent: ["POST /cards", "POST /api/cards"],
+  versions: ["", "/api"].flatMap(prefix => {
+    const path = prefix + "/cards/:id/versions";
+    return [`GET ${path}`, `GET ${path}/:version`, `GET ${path}/:left/compare/:right`,
+      `POST ${path}/:version/restore`, `POST ${path}/:entry/move-back`];
+  }),
   writeAtHome: ["PUT /cards/:id", "PATCH /api/cards/:cardId", "PATCH /tree/:nodeId"],
   deleteBranch: ["DELETE /cards/:id", "DELETE /tree/:nodeId"],
   moveBranch: ["PUT /tree/:nodeId/move"],

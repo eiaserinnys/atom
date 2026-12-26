@@ -420,3 +420,23 @@ describe('applyAtomEventToCache', () => {
     expect(invalidateSpy).not.toHaveBeenCalled();
   });
 });
+
+test.each(['read', 'write'] as const)('live move and journal events preserve %s until access refreshes', level => {
+  const client = new QueryClient();
+  const node = makeNode('moving', 'card', 'old', 100);
+  const key = nodeQueryKey(node.id);
+  client.setQueryData(key, { ...node, access_level: level });
+  const moved = { ...node, parent_node_id: 'new' };
+  const move = { type: 'node:moved' as const, nodeId: node.id, oldParentNodeId: 'old',
+    newParentNodeId: 'new', node: moved, affectedNodes: [moved], actor: null };
+  applyAtomEventToCache(client, move, node.id);
+  expect(client.getQueryData(key)).toMatchObject({ access_level: level, parent_node_id: 'new' });
+  expect(client.getQueryState(key)?.isInvalidated).toBe(true);
+  applyAtomEventToCache(client, { type: 'node:updated', nodeId: node.id, actor: null,
+    node: { ...moved, journal_limit: 4 } }, node.id);
+  expect(client.getQueryData(key)).toMatchObject({ access_level: level, journal_limit: 4 });
+  const next = level === 'write' ? 'read' : 'write';
+  applyAtomEventToCache(client, { ...move, node: { ...moved, access_level: next } }, node.id);
+  expect(client.getQueryData(key)).toMatchObject({ access_level: next });
+  client.clear();
+});

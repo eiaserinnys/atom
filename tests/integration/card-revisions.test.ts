@@ -68,6 +68,24 @@ describe.each(["postgres", "sqlite"] as const)("card revisions on %s", backend =
           const rows = async (id: string) => (await db.query(
             "SELECT * FROM card_revisions WHERE card_id = $1 ORDER BY seq", [id],
           )).rows;
+          for (const batch of [false, true]) {
+            const { id } = (await rest("POST", "/cards", { title: "Validate", content: "before" })).json();
+            const edit = (expected_version: unknown) => {
+              const fields = { content: "after", expected_version };
+              return batch ? rest("POST", "/batch", { updates: [{ card_id: id, ...fields }] })
+                : rest("PUT", "/cards/" + id, fields);
+            };
+            expect((await edit("1")).statusCode).toBe(400);
+            expect((await rest("GET", "/cards/" + id)).json()).toMatchObject({ version: 1, content: "before" });
+            expect(await rows(id)).toHaveLength(1);
+            expect((await edit(1)).statusCode).toBe(200);
+            expect(await rows(id)).toMatchObject([{ kind: "create" }, { kind: "edit", version: 1, content: "before" }]);
+            const path = "/cards/" + id + "/versions";
+            expect((await rest("GET", path + "/1/compare/2")).json().changed).toEqual(["content"]);
+            expect((await rest("POST", path + "/1/restore", { expected_version: 1 })).statusCode).toBe(409);
+            expect((await rest("POST", path + "/1/restore", { expected_version: 2 })).statusCode).toBe(200);
+            expect((await rows(id))[2]).toMatchObject({ reverted_to_version: 1, actor_user_id: admin.id });
+          }
           const root = (await rest("POST", "/cards", { title: "Root", card_type: "structure" })).json();
           const parent = (await rest("POST", "/cards", {
             title: "Parent", card_type: "structure", parent_node_id: root.node_id,
@@ -97,6 +115,9 @@ describe.each(["postgres", "sqlite"] as const)("card revisions on %s", backend =
             parent_node_id: card.node_id, source_type: "slack", source_ref: "channel" }] });
           const leaf = (await db.query("SELECT id FROM cards WHERE title = 'Leaf'")).rows[0];
           await updateCardSnapshot(db, leaf.id, "fresh", "channel");
+          const linkedHistory = (await rest("GET", "/cards/" + leaf.id + "/versions")).json();
+          expect(linkedHistory.items[0].created_at).toBe(new Date((await rows(leaf.id))[0].created_at).toISOString());
+          expect(linkedHistory.items[0]).not.toHaveProperty("written_at");
           const link = JSON.parse(await mcp("create_symlink", { card_id: card.id, parent_node_id: root.node_id }));
           await mcp("move_node", { node_id: link.id, parent_node_id: null });
           await mcp("move_node", { node_id: card.node_id, parent_node_id: parent.node_id });
