@@ -288,7 +288,7 @@ describe.each(["postgres", "sqlite"] as const)("Atom history on %s", backend => 
 });
 
 describe.each(["postgres", "sqlite"] as const)("whole deletion on %s", backend => {
-  test.each(["identity", "stale", "access", "erased subtree"])("%s", async scenario => {
+  test.each(["identity", "stale", "access", "erased subtree", "live top", "live access"])("%s", async scenario => {
     const env = process.env;
     process.env = { ...env, HISTORY_DAYS: "7" };
     try {
@@ -372,6 +372,47 @@ describe.each(["postgres", "sqlite"] as const)("whole deletion on %s", backend =
           const saved = await state();
           await expect(bring(expired)).rejects.toMatchObject({ statusCode: 404 });
           expect(await state()).toEqual(saved);
+        } else if (scenario === "live top") {
+          const app = Fastify();
+          app.addHook("preHandler", async req => { req.mutationCaller = owner; });
+          app.register(cardRoutes);
+          try {
+            const url = "/cards/" + root.card.id + "/restore";
+            const post = (branch?: unknown) => app.inject({ method: "POST", url, payload: { branch } });
+            expect((await post()).statusCode).toBe(200);
+            await moveNode(root.node_id, { parent_node_id: other.node_id }, owner);
+            const saved = await state();
+            expect((await post(initial.confirmation)).statusCode).toBe(409);
+            expect(await state()).toEqual(saved);
+            const refreshed = (await app.inject("/cards/deleted")).json().items;
+            expect(refreshed).toHaveLength(1);
+            const [entry] = refreshed;
+            expect(entry).toMatchObject({ id: root.card.id, missing: false, place: "Other" });
+            expect(entry.branch.cards[0]).toMatchObject({ id: root.card.id, live: true, restore: false, single: false });
+            expect(entry.branch.cards.filter((c: { restore: boolean }) => c.restore)).toHaveLength(3);
+            expect((await deletedCards(owner, "Lynx")).items[0].branch).toEqual(entry.branch);
+            const response = await post(entry.branch.confirmation);
+            expect(response.statusCode).toBe(200);
+            expect(response.json()).toMatchObject({ restored: 3, node_id: root.node_id, links_omitted: false });
+            expect(await tree()).toEqual(before.map(n => n.id === root.node_id ? saved[0].find(r => r.id === root.node_id) : n));
+            expect((await changes()).map(r => r.node_id)).toEqual([root.node_id, root.node_id]);
+            expect((await db.query("SELECT card_id FROM card_revisions WHERE kind='restore' AND deletion_id=$1",
+              [initial.confirmation.deletion])).rows).toHaveLength(4);
+            expect((await deletedCards(owner)).items).toEqual([]);
+            expect((await post(entry.branch.confirmation)).statusCode).toBe(409);
+            expect(await changes()).toHaveLength(2);
+          } finally { await app.close(); }
+        } else if (scenario === "live access") {
+          const prior = (await deletedCards(editor)).items[0].branch!;
+          await restoreCard(root.card.id, editor);
+          await expect(restoreCard(root.card.id, editor, undefined, prior.confirmation)).rejects.toMatchObject({ statusCode: 409 });
+          const refreshed = (await deletedCards(editor)).items[0].branch!;
+          expect(refreshed.cards[0]).toMatchObject({ live: true, restore: false });
+          await moveNode(root.node_id, { parent_node_id: other.node_id }, owner);
+          expect((await deletedCards(editor)).items).toEqual([]);
+          await expect(restoreCard(root.card.id, editor, undefined, refreshed.confirmation)).rejects.toMatchObject({ statusCode: 404 });
+          await moveNode(root.node_id, { parent_node_id: parent.node_id }, owner);
+          expect(await restoreCard(root.card.id, editor, undefined, refreshed.confirmation)).toMatchObject({ restored: 3 });
         } else if (scenario === "erased subtree") {
           await stale(() => eraseVersions(mid.card.id, true, owner));
           await stale(() => restoreCard(side.card.id, owner, other.node_id));
@@ -404,13 +445,19 @@ describe.each(["postgres", "sqlite"] as const)("whole deletion on %s", backend =
             expect.objectContaining({ id: root.node_id, parent_node_id: shared.node_id })]));
           expect(restored.some(n => n.card_id === side.card.id)).toBe(false);
         } else {
-          const hidden = async () => {
-            expect((await deletedCards(editor)).items).toEqual([]);
+          const blockedBranch = async () => {
             await expect(restoreCard(root.card.id, editor, undefined, (await preview()).confirmation)).rejects.toMatchObject({ statusCode: 404 });
             expect((await preview()).cards.some(c => c.warning)).toBe(true);
           };
-          await hidden();
-          await bring(initial.confirmation);
+          await blockedBranch();
+          const singles = (await deletedCards(editor)).items;
+          expect(singles).toMatchObject([{ id: root.card.id, title: "Lynx", warning: false }]);
+          expect(singles[0]).not.toHaveProperty("branch");
+          expect(JSON.stringify(singles)).not.toMatch(/Puma|Ocelot|Tiger|count/);
+          await restoreCard(root.card.id, editor);
+          expect((await deletedCards(editor)).items.map(r => r.id).sort()).toEqual([mid.card.id, side.card.id].sort());
+          await blockedBranch();
+          await bring((await preview()).confirmation);
           await db.query("UPDATE deleted_nodes SET deleted_at=$1", ["2000-01-01T00:00:00.000Z"]);
           await grant(parent.node_id, "none");
           await deleteNode(root.node_id, owner);
@@ -418,7 +465,8 @@ describe.each(["postgres", "sqlite"] as const)("whole deletion on %s", backend =
             await deleteNode(parent.node_id, owner);
             await restoreCard(parent.card.id, owner);
           });
-          await hidden();
+          expect((await deletedCards(editor)).items).toEqual([]);
+          await blockedBranch();
           await bring((await preview()).confirmation);
           await db.query("UPDATE deleted_nodes SET deleted_at=$1", ["2000-01-01T00:00:00.000Z"]);
           await moveNode(parent.node_id, { parent_node_id: other.node_id }, owner);

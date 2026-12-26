@@ -22,12 +22,13 @@ const unavailable = () => new NotFoundError("CARD_NOT_FOUND", "Deleted card unav
 type Deletion = {
   id: string; card_id: string; home_node_id: string; deletion_id: string; ancestor_ids: string;
   title: string; created_at: string; person: string | null; key_name: string | null;
+  live_home: string | null; live_parent: string | null; live_place: string | null;
   parent_node_id: string | null; parent_title: string | null; former_title: string | null; seq: string;
 };
 
 // Page through candidates internally. Neither a hidden title nor the number of
 // inaccessible matches should affect the visible page size or next-page flag.
-async function* available(db: Queryable, caller: BranchCaller | undefined, title: string, cardId?: string) {
+async function* available(db: Queryable, caller: BranchCaller | undefined, cardId?: string, includeLiveTop = false) {
   if (caller && !caller.canWrite) throw new ServiceError(403, "WRITE_ACCESS_REQUIRED", "Write access required");
   const cutoff = revisionCutoff(new Date());
   let before: string | undefined;
@@ -36,21 +37,24 @@ async function* available(db: Queryable, caller: BranchCaller | undefined, title
     const { rows } = await db.query<Deletion>(
       `SELECT r.id, r.seq, r.card_id, r.home_node_id, r.deletion_id, r.ancestor_ids, r.title, r.created_at,
         COALESCE(u.display_name, u.email) AS person, COALESCE(a.display_name, a.agent_id) AS key_name,
+        h.id AS live_home, h.parent_node_id AS live_parent, hp.title AS live_place,
         d.parent_node_id, p.title AS parent_title, old.title AS former_title
        FROM card_revisions r JOIN deleted_nodes d ON d.deletion_id = r.deletion_id AND d.node_id = r.home_node_id
+       LEFT JOIN tree_nodes h ON h.id = r.home_node_id AND h.card_id = r.card_id
+       LEFT JOIN tree_nodes hn ON hn.id = h.parent_node_id LEFT JOIN cards hp ON hp.id = hn.card_id
        LEFT JOIN users u ON u.id = r.actor_user_id LEFT JOIN agents a ON a.id = r.actor_key_id
        LEFT JOIN tree_nodes n ON n.id = d.parent_node_id LEFT JOIN cards p ON p.id = n.card_id
        LEFT JOIN card_revisions old ON old.deletion_id = r.deletion_id AND old.kind = 'delete'
          AND old.home_node_id = d.parent_node_id AND old.created_at >= $1
        WHERE r.kind = 'delete' AND r.created_at >= $2 AND d.deleted_at >= $3
-         AND NOT EXISTS (SELECT 1 FROM cards c WHERE c.id = r.card_id)
+         AND (NOT EXISTS (SELECT 1 FROM cards c WHERE c.id = r.card_id)
+           ${includeLiveTop ? "OR h.id IS NOT NULL" : ""})
          AND NOT EXISTS (SELECT 1 FROM card_revisions newer WHERE newer.card_id = r.card_id
-           AND newer.seq > r.seq AND newer.kind IN ('delete','restore'))
+           AND newer.seq > r.seq AND (newer.kind = 'delete' OR (newer.kind = 'restore' AND h.id IS NULL)))
          ${cardId ? "AND r.card_id = $" + args.push(cardId) : ""}
          ${before ? "AND r.seq < $" + args.push(before) : ""}
        ORDER BY r.seq DESC LIMIT 64`, args);
     for (const row of rows) {
-      if (!row.title.toLowerCase().includes(title.toLowerCase())) continue;
       const saved: string[] = JSON.parse(row.ancestor_ids);
       const parent = row.parent_node_id;
       const missing = parent !== null && row.parent_title === null;
@@ -59,7 +63,15 @@ async function* available(db: Queryable, caller: BranchCaller | undefined, title
           !await canReadSavedPath(db, caller, row.home_node_id, saved, true))) continue;
       const warning = (await lostRules(db, [row.home_node_id, ...saved], cutoff)).size > 0;
       if (warning && caller?.accessScope === "branches") continue;
-      yield { row, warning, missing };
+      if (row.live_home) {
+        // The former parent still governs saved-path access. The live home
+        // is where the remaining children will actually be written.
+        if (caller?.accessScope === "branches") {
+          if (await nodeAccessLevel(db, caller, row.live_home) !== "write") continue;
+          if (row.live_parent && await nodeAccessLevel(db, caller, row.live_parent) === "none") row.live_place = null;
+        }
+        yield { row, warning, missing: false };
+      } else yield { row, warning, missing };
     }
     if (rows.length < 64 || cardId) return;
     before = String(rows[rows.length - 1].seq);
@@ -91,7 +103,7 @@ async function planBranch(db: Queryable, top: Deletion, missing: boolean, caller
   const cutoff = revisionCutoff(new Date());
   const { rows } = await db.query<Saved>(
     `SELECT d.node_id, d.card_id, d.parent_node_id, d.is_symlink, r.id AS revision,
-       r.title, r.ancestor_ids, c.id AS live, n.id AS placed, p.id AS parent_live,
+       COALESCE(r.title, c.title) AS title, r.ancestor_ids, c.id AS live, n.id AS placed, p.id AS parent_live,
        EXISTS (SELECT 1 FROM card_revisions later WHERE later.card_id = d.card_id
          AND later.seq > r.seq AND later.kind IN ('restore','delete')) AS newer
      FROM deleted_nodes d
@@ -153,7 +165,7 @@ async function planBranch(db: Queryable, top: Deletion, missing: boolean, caller
       single: !!n.revision && !n.live && !n.newer && (caller?.accessScope !== "branches" || n.node_id === top.home_node_id) });
   }
   const confirmation = {
-    deletion: top.deletion_id, parent: missing ? "missing" : top.parent_node_id,
+    deletion: top.deletion_id, parent: top.live_home ?? (missing ? "missing" : top.parent_node_id),
     cards: cards.map(({ id, restore, live, warning, single }) => ({ id, restore, live, warning, single })),
   };
   return { view: { cards, confirmation }, nodes, links: rows.filter(n => n.is_symlink && !n.placed), attached };
@@ -168,10 +180,9 @@ async function group(db: Queryable, candidate: Candidate, caller?: BranchCaller)
     [row.deletion_id, revisionCutoff(new Date())]);
   if (!first) return;
   const top = first.card_id === row.card_id ? candidate :
-    (await available(db, caller, "", first.card_id).next()).value;
+    (await available(db, caller, first.card_id, true).next()).value;
   if (!top || top.row.deletion_id !== row.deletion_id) return;
   const plan = await planBranch(db, top.row, top.missing, caller);
-  if (plan === null) return null;
   if (plan) return { ...top, plan };
 }
 
@@ -181,20 +192,22 @@ export async function deletedCards(caller?: BranchCaller, title = "", page = 1) 
   const seen = new Set<string>();
   const groups = new Map<string, Awaited<ReturnType<typeof group>>>();
   let skip = (page - 1) * 20;
-  for await (const candidate of available(db, caller, title)) {
+  const term = title.toLowerCase();
+  for await (const candidate of available(db, caller)) {
     const key = candidate.row.deletion_id;
     if (seen.has(key)) continue;
     if (!groups.has(key)) groups.set(key, await group(db, candidate, caller));
     const branch = groups.get(key);
-    if (branch === null) continue;
-    const show = branch && branch.row.title.toLowerCase().includes(title.toLowerCase());
+    // A withheld group must not suppress an independently eligible card.
+    const show = branch && branch.plan.nodes.length > 0 && branch.row.title.toLowerCase().includes(term);
+    if (!show && !candidate.row.title.toLowerCase().includes(term)) continue;
     if (show) seen.add(key);
     const { row, missing, warning } = show ? branch : candidate;
     if (skip-- > 0) continue;
     if (items.length === 20) return { items, more: true };
     items.push({ id: row.card_id, title: row.title, person: row.person, key_name: row.key_name,
-      deleted_at: row.created_at, place: row.parent_title ?? row.former_title, missing, warning,
-      branch: show ? branch.plan.view : undefined });
+      deleted_at: row.created_at, place: row.live_home ? row.live_place : row.parent_title ?? row.former_title, missing, warning,
+      ...(show ? { branch: branch.plan.view } : {}) });
   }
   return { items, more: false };
 }
@@ -218,9 +231,9 @@ const changed = () => new ServiceError(409, "CARD_STATE_CHANGED", "The deletion 
 
 export async function restoreCard(id: string, caller?: BranchCaller, destination?: string | null, expected?: unknown) {
   const db = getDb();
-  const { created, omitted } = await db.transaction(async tx => {
+  const { created, omitted, top } = await db.transaction(async tx => {
     await lockTreeStructure(tx);
-    const found = await available(tx, caller, "", id).next();
+    const found = await available(tx, caller, id, expected !== undefined).next();
     if (found.done) {
       // Whole-tree writers can distinguish a changed preview from expiry.
       // Never reveal a former deletion to a caller who lost access.
@@ -239,7 +252,7 @@ export async function restoreCard(id: string, caller?: BranchCaller, destination
       if (!branch || branch.row.id !== row.id) throw unavailable();
       if (!isDeepStrictEqual(expected, branch.plan.view.confirmation)) throw changed();
     }
-    let parent = row.parent_node_id;
+    let parent = row.live_home ?? row.parent_node_id;
     if (missing) {
       if (destination !== null && !isUuid(destination)) throw new InvalidInputError("Choose a destination");
       if (branch && destination && !await selectNodeById(tx, destination)) throw changed();
@@ -248,7 +261,7 @@ export async function restoreCard(id: string, caller?: BranchCaller, destination
     await requireNodeWrite(tx, caller, parent);
     const nodes = branch?.plan.nodes ?? [{ revision: row.id, node_id: row.home_node_id,
       card_id: id, parent_node_id: parent }];
-    if (!nodes.length || nodes[0].node_id !== row.home_node_id) throw changed();
+    if (!nodes.length || (!row.live_home && nodes[0].node_id !== row.home_node_id)) throw changed();
     const created = [];
     for (const n of nodes) {
       await insertCard(tx, n.revision!);
@@ -272,13 +285,13 @@ export async function restoreCard(id: string, caller?: BranchCaller, destination
       }
     }
     await recordChange(tx, "restore_card", caller, row.home_node_id);
-    return { created, omitted };
+    return { created, omitted, top: row.home_node_id };
   });
   for (const { card, node } of created) {
     eventBus.emit("atom:event", { type: "card:created", cardId: card.id, nodeId: node.id,
       parentNodeId: node.parent_node_id, data: card, node: await toTreeNodeWithCard(db, node), actor: null });
   }
-  return { id, node_id: created[0].node.id, restored: created.length, links_omitted: omitted };
+  return { id, node_id: top, restored: created.length, links_omitted: omitted };
 }
 
 export async function eraseVersions(id: string, deleted: boolean, caller?: BranchCaller) {
@@ -297,7 +310,7 @@ export async function eraseVersions(id: string, deleted: boolean, caller?: Branc
       await recordChange(tx, "erase_versions", caller, home?.id);
       await recordRevision(tx, { kind: "erase", cardId: id }, caller);
     } else {
-      const found = await available(tx, caller, "", id).next();
+      const found = await available(tx, caller, id).next();
       if (found.done) throw unavailable();
       await recordChange(tx, "erase_versions", caller, found.value.row.home_node_id);
       await tx.query(`INSERT INTO card_revisions (id, card_id, version, kind, actor_user_id, home_node_id,
