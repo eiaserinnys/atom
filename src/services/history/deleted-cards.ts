@@ -1,3 +1,4 @@
+import { CHECK_COLUMNS, hasCheckColumns } from "../card-freshness.js";
 import { isDeepStrictEqual } from "node:util";
 import { randomUUID } from "node:crypto";
 import { getDb } from "../../db/client.js";
@@ -222,12 +223,13 @@ async function insertNode(tx: Queryable, deletion: string, node: string, parent:
 }
 
 async function insertCard(tx: Queryable, revision: string) {
+  const checks = await hasCheckColumns(tx) ? CHECK_COLUMNS : "";
   await tx.query(`INSERT INTO cards (id, card_type, title, content, "references", tags, content_timestamp,
       source_type, source_ref, version, card_timestamp, created_by_user_id, created_by_key_id, created_by,
-      updated_by_user_id, updated_by_key_id, updated_by, updated_at)
+      updated_by_user_id, updated_by_key_id, updated_by, updated_at${checks})
     SELECT card_id, card_type, title, content, "references", tags, content_timestamp,
       source_type, source_ref, version, card_created_at, created_by_user_id, created_by_key_id, created_by,
-      author_user_id, author_key_id, updated_by, written_at FROM card_revisions WHERE id = $1`, [revision]);
+      author_user_id, author_key_id, updated_by, written_at${checks} FROM card_revisions WHERE id = $1`, [revision]);
 }
 
 const changed = () => new ServiceError(409, "CARD_STATE_CHANGED", "The deletion changed");

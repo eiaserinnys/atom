@@ -107,6 +107,33 @@ describe.each(["postgres", "sqlite"] as const)("branch writes on %s", (backend) 
             await grant(readable.node_id, "read");
             await grant(hidden.node_id, "none");
 
+            for (const state of ["checked", "disputed"]) {
+              const payload = { state, expected_version: 1 };
+              for (const [target, status] of [[readable, 403], [hidden, 404], [editable, 200]] as const) {
+                const id = target.card.id;
+                await run("POST", "/cards/" + id + "/check", "check_card", { card_id: id, ...payload }, status);
+                const res = await app.inject({ method: "POST", url: "/api/cards/" + id + "/check",
+                  headers: { "x-api-key": secret }, payload });
+                expect(res.statusCode).toBe(status);
+              }
+              await db.query("UPDATE agents SET scope = 'read' WHERE id = $1", [key.id]);
+              const res = await app.inject({ method: "POST", url: "/api/cards/" + editable.card.id + "/check",
+                headers: { "x-api-key": secret }, payload });
+              expect(res.statusCode).toBe(403);
+              expect((await mcp("check_card", { ...payload, card_id: editable.card.id })).body).toMatch(/read scope/);
+              await db.query("UPDATE agents SET scope = 'write' WHERE id = $1", [key.id]);
+            }
+
+            for (const payload of [{ edit_reason: "alone", expected_version: 1 },
+              { title: "invalid", edit_reason: 42 }, { title: "invalid", edit_reason: "x".repeat(501) }]) {
+              const response = await app.inject({ method: "PATCH", url: "/api/cards/" + editable.card.id,
+                headers: { "x-api-key": secret }, payload });
+              expect(response.statusCode).toBe(400);
+            }
+            expect((await selectCardById(db, editable.card.id))?.version).toBe(1);
+            expect((await db.query("SELECT id FROM card_revisions WHERE card_id = $1 AND kind = 'edit'",
+              [editable.card.id])).rows).toEqual([]);
+
             const create = { title: "Created by caller", card_type: "knowledge" };
             const created = JSON.parse(await run("POST", "/cards", "create_card", { ...create, parent_node_id: root.node_id }, 201));
             const creator = await db.query("SELECT created_by_user_id, created_by_key_id FROM cards WHERE id = $1", [created.id]);

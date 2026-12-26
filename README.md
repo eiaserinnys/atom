@@ -9,7 +9,7 @@
 
 **A knowledge base of the agents, by the agents, for the agents.**
 
-`atom` organizes knowledge as a tree for AI agents to read and write. Agents read and update the tree through 18 Model Context Protocol (MCP) tools or a Fastify REST API. Humans inspect and edit the same tree in a three-panel React dashboard that updates in real time over Server-Sent Events (`GET /events`). The [`skills/`](skills/) directory ships [Agent Skills](#agent-skills) that teach agents how to write cards and keep the tree organized.
+`atom` organizes knowledge as a tree for AI agents to read and write. Agents read and update the tree through 19 Model Context Protocol (MCP) tools or a Fastify REST API. Humans inspect and edit the same tree in a three-panel React dashboard that updates in real time over Server-Sent Events (`GET /events`). The [`skills/`](skills/) directory ships [Agent Skills](#agent-skills) that teach agents how to write cards and keep the tree organized.
 
 ![atom three-panel dashboard](docs/screenshots/overview.png)
 
@@ -143,7 +143,7 @@ Open `http://localhost:5173`. In this mode there is no sign-in and every request
 
 ## Connecting Agents via MCP
 
-Agents can connect to 18 MCP tools via stateless Streamable HTTP (`POST /mcp`) or local `stdio`.
+Agents can connect to 19 MCP tools via stateless Streamable HTTP (`POST /mcp`) or local `stdio`.
 
 ### Streamable HTTP MCP (Recommended)
 
@@ -184,15 +184,16 @@ npm run mcp
 > [!NOTE]
 > `get_card_neighbors` requires the HTTP server's OpenAI embedding service and returns `NEIGHBORS_HTTP_ONLY` when invoked over `stdio`.
 
-### MCP Tool Reference (18 Tools)
+### MCP Tool Reference (19 Tools)
 
-Keys with the `write` scope can call all 18 tools. Keys with the `read` scope can call the nine query tools and `request_node_move`. The table marks which tools require `write` scope.
+Keys with the `write` scope can call all 19 tools. Keys with the `read` scope can call the nine query tools and `request_node_move`. The table marks which tools require `write` scope.
 
 | Category | Tool | Scope | Purpose |
 | :--- | :--- | :--- | :--- |
 | **Card** | `create_card` | `write` | Create a `structure` or `knowledge` card (`title`, `content`, `tags`, `references`, source fields) and place it in the tree (`parent_node_id`, `position`). |
 | | `get_card` | `read` | Fetch a card's fields by `card_id`. |
-| | `update_card` | `write` | Update `title`, `content`, `tags`, `references`, `content_timestamp`, or source fields; omitted fields stay as they are, but `content`, `tags`, and `references` are replaced in full, not patched. Send the card's `version` from `get_card` as `expected_version` for optimistic locking when another session may edit the same card. |
+| | `check_card` | `write` | Set `state` to `checked` or `disputed` for `card_id` and `expected_version`. See [history](docs/history.md). |
+| | `update_card` | `write` | Optionally include `edit_reason` (up to 500 characters) with an edit, including in `batch_op` updates. Update `title`, `content`, `tags`, `references`, `content_timestamp`, or source fields; omitted fields stay as they are, but `content`, `tags`, and `references` are replaced in full, not patched. Send the card's `version` from `get_card` as `expected_version` for optimistic locking when another session may edit the same card. |
 | | `delete_card` | `write` | Delete a card, every `tree_nodes` row pointing to it (symlinks included), and the subtrees below them. A card whose only canonical node is in that range is deleted too, with every symlink node of it elsewhere; a card with several canonical nodes, or only symlink nodes, stays while a node of it remains outside the range. Returns `{ deleted, deleted_card_ids, deleted_node_count, deleted_link_count }`; `dry_run: true` only reports. |
 | | `get_backlinks` | `read` | Find all cards whose `references` array contains `card_id`. |
 | **Tree** | `get_tree` | `read` | Return a flat list of root-level tree nodes. |
@@ -213,7 +214,7 @@ Tools that take a `parent_node_id` (`create_card`, `create_symlink`, `move_node`
 
 `update_card`, browser `PUT /cards/:id`, and agent `PATCH /api/cards/:cardId` accept optional `expected_version`. A mismatch leaves the card unchanged. HTTP returns `409` with `{ "error": "VERSION_CONFLICT", "code": "VERSION_CONFLICT", "current_version": N, "message": "..." }`; MCP reports `VersionConflict`, as `batch_op` does. Omitting the version keeps last-write-wins behavior.
 
-Agent `PATCH /api/cards/:cardId` takes the same fields as `update_card`: `title`, `content`, `tags`, `references`, `content_timestamp`, `source_type`, `source_ref`, and `expected_version`. It applies the same checks (title rules, `references` as UUIDs, version conflict), and an unknown field is a `400`.
+Agent `PATCH /api/cards/:cardId` takes the same fields as `update_card`: `title`, `content`, `tags`, `references`, `content_timestamp`, `source_type`, `source_ref`, `edit_reason`, and `expected_version`. It applies the same checks (title rules, `references` as UUIDs, version conflict), and an unknown field is a `400`.
 
 The card detail editor sends the version from the start of editing. On a conflict it keeps the draft and shows the existing change warning; pressing Save again overwrites against the version returned by the server. Unsaved title, content, and journal-limit drafts stay with their card while switching cards and are cleared by a page reload.
 
@@ -365,7 +366,7 @@ Browser API access is denied by default:
   - `viewer`: Can read the tree, use the query endpoints, submit eligible move requests, and cancel their own requests. The query `POST` endpoints are `/tree/:nodeId/compile`, `/tree/:nodeId/compile/sections`, `/tree/compile/contents`, `/search/evaluate`, and `/search/expand`. Tree edits and approval or rejection of move requests require write access.
 - **Immediate enforcement**: Changing a user's role or deactivating a user (`is_active = false`) in **Settings > Users** takes effect on the very next HTTP request.
 - **Agent key scopes (`agents.scope`)**:
-  - `write`: Can invoke all 18 MCP tools and call mutating agent REST endpoints (`POST /api/cards`, `PATCH /api/cards/:cardId`). Keys created before scopes existed have `write`, and so does a key issued through the API without a `scope` field.
+  - `write`: Can invoke all 19 MCP tools and call mutating agent REST endpoints (`POST /api/cards`, `PATCH /api/cards/:cardId`, `POST /api/cards/:cardId/check`). Keys created before scopes existed have `write`, and so does a key issued through the API without a `scope` field.
   - `read`: Can call the nine query MCP tools and submit eligible move requests through `request_node_move` or `POST /api/tree/move-requests`. Either key scope can cancel its own request with `POST /api/tree/move-requests/:id/cancel`. Direct tree changes require `write` scope. The dashboard issues `read` keys by default. Calling a write tool by name answers with an error that names the cause ("This API key has read scope, so write tools are disabled (create_card)..."), and the `403` body says the key has read scope and that a write-scope key is needed.
   - Only `admin` users can issue or deactivate agent keys.
 
@@ -458,7 +459,7 @@ MCP errors are plain text.
 | `INVALID_INPUT` | `400` | Another input problem, such as an empty title, an unknown field, or a negative `depth`. |
 | `VERSION_CONFLICT` | `409` | `expected_version` differs from the card's version. |
 | `ALREADY_EXISTS` | `409` | The `agent_id` is already registered (`POST /api/config/agents`). |
-| `INSUFFICIENT_SCOPE` | `403` | A read-scope key, or a `viewer` account, called a write route of the agent REST API (`POST /api/cards`, `PATCH /api/cards/:cardId`). A viewer on a browser route gets `{ "error": "Forbidden" }` without a `code`. |
+| `INSUFFICIENT_SCOPE` | `403` | A read-scope key, or a `viewer` account, called a write route of the agent REST API (`POST /api/cards`, `PATCH /api/cards/:cardId`, `POST /api/cards/:cardId/check`). A viewer on a browser route gets `{ "error": "Forbidden" }` without a `code`. |
 | `STARTUP_WOULD_FAIL` | `400` | `PUT /api/config/env` refused a save because the server would not start again with the resulting settings. `error` is the first line of the startup message, `reason` is the kind (`no_login_method`, `oauth_and_bypass`, `password_and_bypass` or `missing_keys`) and `keys` lists the key names involved, never a value; the file is left as it was. |
 
 ## Operational Notes

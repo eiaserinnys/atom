@@ -1,3 +1,4 @@
+import { selectCardsByIds } from "../../db/queries/cards.js";
 import { getDb } from "../../db/client.js";
 import { readDatabase } from "../access/read-database.js";
 import type { BranchCaller } from "../access/branch-access.js";
@@ -18,6 +19,7 @@ import { tryAcquireJevRunSlot } from "./run-slots.js";
 export interface JevSearchDependencies {
   getNode(nodeId: string): Promise<TreeNodeWithCard | null>;
   getTreeOutline(nodeId: string | null, depth: number, excerptChars: number): Promise<TreeOutline | null>;
+  flaggedCards?(ids: string[]): Promise<Set<string>>;
   searchCards(filters: SearchFilters): Promise<SearchResult[]>;
   judge(payload: JevMeaningPayload, signal?: AbortSignal): Promise<JevMeaningResponse>;
   policy?: JevSearchPolicy;
@@ -267,6 +269,14 @@ export async function searchWithJev(rawInput: JevSearchInput, deps: JevSearchDep
     if (status === "complete" || status === "limited") {
       const selection = run.start("selection", scored.map(item => item.candidate.ref));
       results = recordSelection(selection, scored, input.limit, policy);
+      if (deps.flaggedCards && results.length) {
+        const flagged = await deps.flaggedCards(results.map(r => r.card_id));
+        const refs = new Map(results.map((r, index) => [r.card_id, selection.selected_refs![index]]));
+        const rank = (r: SearchResult & { score: number }) => r.score * (r.may_be_out_of_date ? 0.5 : 1);
+        results = results.map(r => ({ ...r, may_be_out_of_date: flagged.has(r.card_id) }))
+          .sort((a, b) => rank(b) - rank(a));
+        selection.selected_refs = results.map(r => refs.get(r.card_id)!);
+      }
       run.finish(selection);
     }
     if (status === "limited") error = { code: run.limitCode ?? "RUN_TIME_LIMIT", message: run.limitCode === "CALL_BUDGET" ? "Jev search reached its call budget." : run.limitCode === "CANDIDATE_LIMIT" ? "Jev search reached its candidate limit." : "Jev search reached its time limit." };
@@ -307,7 +317,10 @@ export async function runConfiguredJevSearch(input: JevSearchInput, signal?: Abo
   return searchWithJev(input, {
     getNode: nodeId => getNode(nodeId, db),
     getTreeOutline: (nodeId, depth, excerptChars) => getTreeOutline(nodeId, depth, excerptChars, db),
-    searchCards: filters => searchCards(filters, caller),
+    // Keep seed discovery and selection independent of the final display order.
+    searchCards: filters => searchCards(filters, caller, false),
+    flaggedCards: async ids => new Set((await selectCardsByIds(db, ids))
+      .filter(card => card.may_be_out_of_date).map(card => card.id)),
     judge: client.judge.bind(client),
   }, signal, observer);
 }

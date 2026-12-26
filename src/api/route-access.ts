@@ -58,7 +58,7 @@ const routeRules = {
     return [`GET ${path}`, `GET ${path}/:version`, `GET ${path}/:left/compare/:right`,
       `POST ${path}/:version/restore`, `POST ${path}/:entry/move-back`];
   }),
-  writeAtHome: ["PUT /cards/:id", "PATCH /api/cards/:cardId", "PATCH /tree/:nodeId"],
+  writeAtHome: ["POST /cards/:id/check", "POST /api/cards/:cardId/check", "PUT /cards/:id", "PATCH /api/cards/:cardId", "PATCH /tree/:nodeId"],
   deleteBranch: ["DELETE /cards/:id", "DELETE /tree/:nodeId"],
   moveBranch: ["PUT /tree/:nodeId/move"],
   moveRequests: ["GET /move-requests", "POST /move-requests", "POST /api/tree/move-requests", "POST /api/tree/move-requests/:id/cancel", "POST /move-requests/:id/:action"],

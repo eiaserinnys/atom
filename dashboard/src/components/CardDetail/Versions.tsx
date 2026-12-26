@@ -80,6 +80,7 @@ export function Versions({ id, title, current, busy, refreshCurrent, onEraseRefr
   const choices = [...new Set([current, ...(left ? [left, right] : []), ...(data?.items ?? []).filter(row => row.kind === 'edit').map(row => row.version)])];
   const disabled = busy || change.isPending || refresh.isPending;
   return <section className="space-y-2 text-sm break-words">
+    {data?.checker && <p className="text-muted-foreground">{t('card.lastCheck')} · {writer(data.checker)}</p>}
     {data && <p className="text-muted-foreground">{t('versions.editor')} · {writer(data.editor)}</p>}
     <button ref={toggle} type="button" className={button} aria-expanded={open} onClick={() => setOpen(!open)}>
       {t('versions.titlePanel')}
@@ -119,6 +120,7 @@ export function Versions({ id, title, current, busy, refreshCurrent, onEraseRefr
             ? t(row.reverted_to_version ? 'versions.restored' : 'versions.earlier', { version: row.reverted_to_version })
             : ['delete', 'restore', 'erase'].includes(row.kind) ? t('deleted.' + row.kind)
             : t('versions.' + row.kind, { version: row.kind === 'edit' ? row.version + 1 : row.version })}</div>
+          {row.edit_reason && <p className="whitespace-pre-wrap [overflow-wrap:anywhere]">{row.edit_reason}</p>}
           <div className="text-muted-foreground">{writer(row)} · <time dateTime={row.created_at}>
             {new Date(row.created_at).toLocaleString()}</time></div>
           {row.kind === 'edit' && <button className={button} onClick={() => {

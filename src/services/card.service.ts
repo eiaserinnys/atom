@@ -1,3 +1,4 @@
+import { cardActorIds } from "./access/branch-access.js";
 import { recordRevision } from "./history/card-revisions.js";
 import { recordChange, historyDays } from "./history/writer.js";
 import { readDatabase } from "./access/read-database.js";
@@ -7,8 +8,6 @@ import { preserveHiddenReferences, requireBranchWrite, requireCardHome, requireN
 import type { Queryable } from "../db/adapter.js";
 import { getDb } from "../db/client.js";
 import {
-  CARD_COLUMNS,
-  CARD_COLUMN_LIST,
   hasRevisionColumns,
   insertCard,
   rowToCard,
@@ -31,7 +30,7 @@ import {
   type DeletionSummary,
 } from "./node-deletion.service.js";
 import { resolveWriteParentNodeId } from "./tree-parent.js";
-import { assertUuidArray, assertValidCardTitle, cardNotFound } from "./service-errors.js";
+import { assertUuidArray, assertValidCardTitle, cardNotFound, CardVersionConflictError, InvalidInputError, ServiceError, validateEditReason, versionConflictMessage } from "./service-errors.js";
 
 export async function createCard(
   agentIdOrInput: string | null | CreateCardInput,
@@ -125,6 +124,7 @@ export async function updateCard(
     expectedVersion = inputOrExpected as number | undefined;
   }
 
+  validateEditReason(input);
   if (input.title !== undefined) assertValidCardTitle(input.title);
   assertUuidArray("references", input.references);
   const contentChanged = input.content !== undefined;
@@ -137,7 +137,7 @@ export async function updateCard(
       references = await preserveHiddenReferences(client, caller, id, input.references);
     }
     const revisions = await hasRevisionColumns(client, getDb().dbType);
-    if (revisions) await recordRevision(client, { kind: "edit", cardId: id, expectedVersion, revertedToVersion }, caller);
+    if (revisions) await recordRevision(client, { kind: "edit", cardId: id, expectedVersion, revertedToVersion, reason: input.edit_reason }, caller);
     const updated = await updateCardById(
       client, id, { ...input, references }, contentChanged, agentId ?? undefined, expectedVersion, revisions ? caller : null,
     );
@@ -192,13 +192,13 @@ export async function getBacklinks(cardId: string, db: Queryable & { dbType: 'sq
   let result;
   if (db.dbType === 'sqlite') {
     result = await db.query(
-      `SELECT ${CARD_COLUMNS.map((column) => `c.${column}`).join(", ")} FROM cards c, json_each(c."references") je
+      `SELECT c.* FROM cards c, json_each(c."references") je
        WHERE je.value = $1`,
       [cardId]
     );
   } else {
     result = await db.query(
-      `SELECT ${CARD_COLUMN_LIST} FROM cards WHERE $1 = ANY("references")`,
+      `SELECT * FROM cards WHERE $1 = ANY("references")`,
       [cardId]
     );
   }
@@ -207,4 +207,32 @@ export async function getBacklinks(cardId: string, db: Queryable & { dbType: 'sq
 
 export async function getCardNodes(cardId: string) {
   return selectNodesByCardId(getDb(), cardId);
+}
+
+export async function checkCard(id: string, body: unknown, caller?: BranchCaller, actor: string | null = null) {
+  const { state, expected_version } = (body ?? {}) as { state?: string; expected_version?: number };
+  if ((state !== "checked" && state !== "disputed") || !Number.isInteger(expected_version))
+    throw new InvalidInputError("Provide checked or disputed and an integer expected_version");
+  if (caller && !caller.canWrite) throw new ServiceError(403, "WRITE_ACCESS_REQUIRED", "Write access required");
+  const db = getDb();
+  const card = await db.transaction(async tx => {
+    await lockTreeStructure(tx);
+    await requireCardHome(tx, caller, id, true);
+    const current = await selectCardById(tx, id);
+    if (!current) throw await cardNotFound(id, tx);
+    if (current.version !== expected_version)
+      throw new CardVersionConflictError(versionConflictMessage(id, expected_version, current.version), current.version);
+    if (state === "checked") {
+      await tx.query(`UPDATE cards SET last_checked_at = $1, last_checked_by_user_id = $2,
+        last_checked_by_key_id = $3, dispute_state = NULL WHERE id = $4`,
+        [new Date().toISOString(), ...cardActorIds(caller), id]);
+    } else {
+      await tx.query("UPDATE cards SET dispute_state = 'disputed' WHERE id = $1", [id]);
+    }
+    const home = (await selectNodesByCardId(tx, id)).find(n => !n.is_symlink);
+    await recordChange(tx, state === "checked" ? "check_card" : "dispute_card", caller, home?.id);
+    return (await selectCardById(tx, id))!;
+  });
+  eventBus.emit("atom:event", { type: "card:updated", cardId: id, data: card, actor });
+  return caller?.accessScope === "branches" ? selectCardById(readDatabase(db, caller), id) : card;
 }

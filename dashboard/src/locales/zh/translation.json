@@ -277,6 +277,12 @@
     "context_create_child_knowledge": "创建子知识卡片"
   },
   "card": {
+    "disputed": "有争议",
+    "stale": "信息可能已过时",
+    "lastCheck": "上次核实",
+    "markChecked": "标记为已核实",
+    "markDisputed": "标记为有争议",
+    "reason": "编辑原因（可选）",
     "header": "卡片详情",
     "deleted": "此卡片已被删除。",
     "no_selection": "选择节点以查看卡片详情。",

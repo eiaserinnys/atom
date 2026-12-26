@@ -219,6 +219,8 @@ function syncAffectedParentChildCounts(queryClient: QueryClient, event: AtomPatc
 function patchNodeCaches(queryClient: QueryClient, event: AtomPatchEvent): void {
   switch (event.type) {
     case 'card:updated': {
+      // A check changes the visible checker without advancing the version.
+      if (event.data.last_checked_at) void queryClient.invalidateQueries({ queryKey: ['versions', event.cardId] });
       const allNodeCaches = queryClient.getQueriesData<TreeNodeData>({ queryKey: allNodeQueryKey() });
       for (const [key, data] of allNodeCaches) {
         if (data?.card_id === event.cardId) {

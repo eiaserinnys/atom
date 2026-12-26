@@ -5,6 +5,7 @@ import { updateCardById } from "../db/queries/cards.js";
 import type { Queryable } from "../db/queryable.js";
 import {
   assertValidCardTitle,
+  validateEditReason,
   cardNotFound,
   ConflictError,
   versionConflictMessage,
@@ -46,11 +47,12 @@ async function updateBatchCard(
   caller?: BranchCaller,
 ): Promise<void> {
   const { card_id: cardId, expected_version: expectedVersion, ...fields } = item;
+  validateEditReason(fields);
   if (fields.title !== undefined) assertValidCardTitle(fields.title);
   await requireCardHome(db, caller, cardId, true);
   fields.references = await preserveHiddenReferences(db, caller, cardId, fields.references);
   const contentChanged = fields.content !== undefined;
-  await recordRevision(db, { kind: "edit", cardId, expectedVersion }, caller);
+  await recordRevision(db, { kind: "edit", cardId, expectedVersion, reason: fields.edit_reason }, caller);
   const updateResult = await updateCardById(
     db,
     cardId,

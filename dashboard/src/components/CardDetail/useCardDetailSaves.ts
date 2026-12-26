@@ -46,11 +46,11 @@ export function useCardDetailSaves({
     onSaveError(field, `${saveFailedLabel}: ${describeApiError(error, t)}`);
   }, [onSaveError, onVersionConflict, saveFailedLabel, t]);
 
-  const saveTitle = useCallback(async (cardId: string | undefined, titleDraft: string) => {
+  const saveTitle = useCallback(async (cardId: string | undefined, titleDraft: string, edit_reason?: string) => {
     if (!cardId) return;
     onSavingChange('title', true);
     try {
-      const updatedCard = await api.updateCard(cardId, { title: titleDraft, expected_version: editBaseVersion ?? undefined });
+      const updatedCard = await api.updateCard(cardId, { title: titleDraft, edit_reason, expected_version: editBaseVersion ?? undefined });
       onTitleSaved(updatedCard, titleDraft);
       invalidateNode();
     } catch (error: unknown) {
@@ -60,11 +60,11 @@ export function useCardDetailSaves({
     }
   }, [editBaseVersion, invalidateNode, onSavingChange, onTitleSaved, showSaveError]);
 
-  const saveContent = useCallback(async (cardId: string | undefined, contentDraft: string) => {
+  const saveContent = useCallback(async (cardId: string | undefined, contentDraft: string, edit_reason?: string) => {
     if (!cardId) return;
     onSavingChange('content', true);
     try {
-      const updatedCard = await api.updateCard(cardId, { content: contentDraft, expected_version: editBaseVersion ?? undefined });
+      const updatedCard = await api.updateCard(cardId, { content: contentDraft, edit_reason, expected_version: editBaseVersion ?? undefined });
       onContentSaved(updatedCard, contentDraft);
       invalidateNode();
     } catch (error: unknown) {

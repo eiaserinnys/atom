@@ -2,7 +2,7 @@ import { withNodeAccess } from "./node-access-payload.js";
 import { getDb } from "../../db/client.js";
 import { readDatabase } from "../../services/access/read-database.js";
 import type { FastifyInstance, FastifyRequest, FastifyReply } from "fastify";
-import { createCard, updateCard } from "../../services/card.service.js";
+import { createCard, updateCard, checkCard } from "../../services/card.service.js";
 import { listChildren, compileSubtree, getTreeOutline } from "../../services/tree.service.js";
 import { agentKeyPreHandler, requireAgentWriteScope } from "../agent-key-auth.js";
 import { parseCompileLimit } from "./compile-limit.js";
@@ -57,6 +57,10 @@ export async function cardApiRoutes(app: FastifyInstance): Promise<void> {
       return reply.code(201).send({ ...card, node_id });
     }
   );
+
+  app.post<{ Params: { cardId: string } }>("/api/cards/:cardId/check",
+    { preHandler: [agentKeyPreHandler, requireAgentWriteScope, validateRequestIds] },
+    async req => checkCard(req.params.cardId, req.body, req.mutationCaller, req.agentId));
 
   // PATCH /api/cards/:cardId — update a card (agent key auth)
   app.patch<{ Params: { cardId: string } }>(

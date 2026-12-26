@@ -18,12 +18,16 @@ interface CardEditableFieldsProps {
   titleDraft: string;
   setTitleDraft: (draft: string) => void;
   onStartTitleEdit: () => void;
+  titleReason: string;
+  setTitleReason: (value: string) => void;
   onSaveTitle: () => void;
   onCancelTitle: () => void;
   editingContent: boolean;
   contentDraft: string;
   setContentDraft: (draft: string) => void;
   onStartContentEdit: () => void;
+  contentReason: string;
+  setContentReason: (value: string) => void;
   onSaveContent: () => void;
   onCancelContent: () => void;
 }
@@ -46,15 +50,22 @@ export function CardEditableFields({
   titleDraft,
   setTitleDraft,
   onStartTitleEdit,
+  titleReason,
+  setTitleReason,
   onSaveTitle,
   onCancelTitle,
   editingContent,
   contentDraft,
   setContentDraft,
   onStartContentEdit,
+  contentReason,
+  setContentReason,
   onSaveContent,
   onCancelContent,
 }: CardEditableFieldsProps) {
+  const reasonProps = { maxLength: 500, disabled: saving,
+    "aria-label": t("card.reason"), placeholder: t("card.reason"),
+    className: "w-full mt-1.5 px-2 py-1.5 border border-border bg-input text-foreground text-base focus:outline-none focus:border-brand" };
   return (
     <>
       <div className="flex flex-col gap-1.5">
@@ -70,6 +81,7 @@ export function CardEditableFields({
               }}
               autoFocus
             />
+            <input value={titleReason} onChange={e => setTitleReason(e.target.value)} {...reasonProps} />
             <div className="flex gap-1.5 items-center mt-1.5">
               <button
                 className="bg-brand text-primary-foreground border-none rounded-none px-3 py-1 text-[13px] cursor-pointer font-sans disabled:opacity-50 disabled:cursor-not-allowed inline-flex items-center gap-1.5"
@@ -114,6 +126,7 @@ export function CardEditableFields({
               rows={8}
               autoFocus
             />
+            <textarea value={contentReason} onChange={e => setContentReason(e.target.value)} rows={1} {...reasonProps} />
             <div className="flex gap-1.5 items-center mt-1.5">
               <button
                 className="bg-brand text-primary-foreground border-none rounded-none px-3 py-1 text-[13px] cursor-pointer font-sans disabled:opacity-50 disabled:cursor-not-allowed inline-flex items-center gap-1.5"

@@ -27,6 +27,7 @@ export function parseCreateCardBody(rawBody: unknown): CreateCardInput {
   };
 }
 
+// edit_reason describes the revision and is separate from editable card fields.
 const UPDATE_CARD_FIELDS = [
   "title", "content", "tags", "references", "content_timestamp", "source_type", "source_ref", "expected_version",
 ] as const;
@@ -44,7 +45,7 @@ export function parseUpdateCardBody(rawBody: unknown): { input: UpdateCardInput;
     throw new InvalidInputError("Request body must be a JSON object");
   }
   const body = rawBody as Record<string, unknown>;
-  const unknown = Object.keys(body).filter((key) => !(UPDATE_CARD_FIELDS as readonly string[]).includes(key));
+  const unknown = Object.keys(body).filter((key) => key !== "edit_reason" && !(UPDATE_CARD_FIELDS as readonly string[]).includes(key));
   if (unknown.length > 0) {
     throw new InvalidInputError(`Unknown card update field: ${unknown.join(", ")} (allowed: ${UPDATE_CARD_FIELDS.join(", ")})`);
   }
@@ -60,6 +61,7 @@ export function parseUpdateCardBody(rawBody: unknown): { input: UpdateCardInput;
   validateExpectedVersion(expectedVersion);
 
   const input: UpdateCardInput = {};
+  if ("edit_reason" in body) input.edit_reason = body.edit_reason as string;
   if ("title" in body) input.title = body["title"] as string;
   if ("references" in body) input.references = body["references"] as string[];
   if (tags !== undefined) input.tags = tags as string[];

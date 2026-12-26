@@ -1,3 +1,4 @@
+import { CHECK_COLUMNS, hasCheckColumns } from "../card-freshness.js";
 import { randomUUID } from "node:crypto";
 import type { Queryable } from "../../db/queryable.js";
 import { cardActorIds, type BranchCaller } from "../access/branch-access.js";
@@ -22,7 +23,7 @@ type Change =
   | { kind: "create"; cardId: string }
   | { kind: "restore"; cardId: string; deletionId: string }
   | { kind: "erase"; cardId: string }
-  | { kind: "edit"; cardId: string; expectedVersion?: number; revertedToVersion?: number }
+  | { kind: "edit"; cardId: string; expectedVersion?: number; revertedToVersion?: number; reason?: string }
   | { kind: "delete"; cardId: string; deletionId: string; time: string }
   | { kind: "move"; nodeId: string; parent: string | null };
 
@@ -42,21 +43,24 @@ export async function recordRevision(db: Queryable, change: Change, caller?: Bra
   const fields = deleting || change.kind === "edit"
     ? ', card_type, title, content, "references", tags, content_timestamp, source_type, source_ref'
     : "";
-  const metadata = deleting ? ", created_by_user_id, created_by_key_id, created_by, updated_by" : "";
+  const reason = change.kind === "edit" ? change.reason : undefined;
+  const checks = deleting && await hasCheckColumns(db) ? CHECK_COLUMNS : "";
+  const metadata = deleting ? ", created_by_user_id, created_by_key_id, created_by, updated_by" + checks : "";
   await db.query(
     `INSERT INTO card_revisions
        (id, card_id, version, kind, author_user_id, author_key_id, actor_user_id, actor_key_id,
-        home_node_id, ancestor_ids, new_ancestor_ids, written_at, created_at, deletion_id, reverted_to_version, had_own_grants${fields}${metadata}${deleting ? ", card_created_at" : ""})
+        home_node_id, ancestor_ids, new_ancestor_ids, written_at, created_at, deletion_id, reverted_to_version, had_own_grants${fields}${metadata}${deleting ? ", card_created_at" : ""}${reason !== undefined ? ", edit_reason" : ""})
      SELECT $1, id, version, $2,
         CASE WHEN version = 1 THEN created_by_user_id ELSE updated_by_user_id END,
         CASE WHEN version = 1 THEN created_by_key_id ELSE updated_by_key_id END,
         $3, $4, $5, $6, $7, updated_at, $8, $9, $10, EXISTS (SELECT 1 FROM branch_grants WHERE node_id = $11)
         ${fields}${metadata}${deleting ? ", card_timestamp" : ""}
-     FROM cards WHERE id = $12`,
+     ${reason !== undefined ? ", $12" : ""}
+     FROM cards WHERE id = ${reason !== undefined ? "$13" : "$12"}`,
     [randomUUID(), change.kind, ...cardActorIds(caller), home.node_id,
       await ancestors(db, home.parent_node_id, home.node_id), move ? await ancestors(db, change.parent, home.node_id) : null,
       deleting ? change.time : new Date().toISOString(), deleting || change.kind === "restore" ? change.deletionId : null,
-      change.kind === "edit" ? change.revertedToVersion ?? null : null, home.node_id, home.id],
+      change.kind === "edit" ? change.revertedToVersion ?? null : null, home.node_id, ...(reason !== undefined ? [reason] : []), home.id],
   );
 }
 

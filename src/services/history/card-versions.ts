@@ -1,3 +1,4 @@
+import { hasCheckColumns } from "../card-freshness.js";
 import { diffLines } from "diff";
 import { getDb } from "../../db/client.js";
 import { deserializeArray } from "../../db/utils.js";
@@ -28,7 +29,7 @@ export function cardVersions(id: string, caller?: BranchCaller) {
   async function entries() {
     const home = await access();
     const { rows } = await db.query(
-      `SELECT r.id, r.kind, r.version, r.created_at, r.ancestor_ids, r.new_ancestor_ids, r.reverted_to_version,
+      `SELECT r.id, r.kind, r.version, r.created_at, r.ancestor_ids, r.new_ancestor_ids, r.reverted_to_version, ${await hasCheckColumns(db) ? "r.edit_reason," : ""}
         COALESCE(u.display_name, u.email) AS person, COALESCE(a.display_name, a.agent_id) AS key_name
        FROM card_revisions r LEFT JOIN users u ON u.id = r.actor_user_id
        LEFT JOIN agents a ON a.id = r.actor_key_id
@@ -70,6 +71,7 @@ export function cardVersions(id: string, caller?: BranchCaller) {
       const { id, kind, version, created_at, person, key_name, reverted_to_version } = row;
       const oldParent = JSON.parse(row.ancestor_ids)[0] ?? null;
       items.push({ id, kind, version, created_at, person, key_name,
+        edit_reason: row.edit_reason,
         restored: reverted_to_version != null,
         reverted_to_version: versions.has(reverted_to_version) ? reverted_to_version : null,
         ...(kind === "move" && {
@@ -83,7 +85,12 @@ export function cardVersions(id: string, caller?: BranchCaller) {
        FROM cards c LEFT JOIN users u ON u.id = CASE WHEN c.version = 1 THEN c.created_by_user_id ELSE c.updated_by_user_id END
        LEFT JOIN agents a ON a.id = CASE WHEN c.version = 1 THEN c.created_by_key_id ELSE c.updated_by_key_id END
        WHERE c.id = $1`, [id]);
-    return { items, hidden, editor };
+    const checker = await hasCheckColumns(db) && (await db.query(
+      `SELECT COALESCE(u.display_name, u.email) AS person, COALESCE(a.display_name, a.agent_id) AS key_name
+       FROM cards c LEFT JOIN users u ON u.id = c.last_checked_by_user_id
+       LEFT JOIN agents a ON a.id = c.last_checked_by_key_id
+       WHERE c.id = $1 AND c.last_checked_at IS NOT NULL`, [id])).rows[0];
+    return { items, hidden, editor, checker: checker || undefined };
   }
 
   async function open(version: number) {

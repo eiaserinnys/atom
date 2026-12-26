@@ -37,6 +37,7 @@ export const batchUpdateItemSchema = z.object({
   content_timestamp: z.string().nullable().optional(),
   source_type: z.string().nullable().optional(),
   source_ref: z.string().nullable().optional(),
+  edit_reason: z.string().optional(),
   expected_version: z.number().int().optional().describe("Version from get_card. Reject if card.version differs. Send it when another session may edit this card."),
 }).strict();
 

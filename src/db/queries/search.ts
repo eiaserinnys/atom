@@ -1,3 +1,4 @@
+import { CHECK_INTERVAL_DAYS, hasCheckColumns } from "../../services/card-freshness.js";
 import type { Queryable } from "../queryable.js";
 import type { SearchResult, SearchFilters } from "../../shared/types.js";
 import { getDb } from "../client.js";
@@ -16,17 +17,25 @@ export async function searchByBm25(
   db: Queryable,
   filters: SearchFilters,
   scoped = false,
+  penalize = true,
 ): Promise<SearchResult[]> {
   const dbType = getDb().dbType;
+  const overdue = dbType === "postgres"
+    ? "c.last_checked_at < NOW() - INTERVAL '" + CHECK_INTERVAL_DAYS + " days'"
+    : "julianday(c.last_checked_at) < julianday('now') - " + CHECK_INTERVAL_DAYS;
+  const flag = await hasCheckColumns(getDb())
+    ? "(c.dispute_state IS NOT NULL OR (c.last_checked_at IS NOT NULL AND " + overdue + "))" : "FALSE";
+  const weight = penalize && flag !== "FALSE" ? " * (CASE WHEN " + flag + " THEN 0.5 ELSE 1 END)" : "";
   let result;
 
   if (dbType === "sqlite") {
-    result = await searchSqlite(db, filters, scoped);
+    result = await searchSqlite(db, filters, scoped, flag, weight);
   } else {
-    result = await searchPostgres(db, filters, scoped);
+    result = await searchPostgres(db, filters, scoped, flag, weight);
   }
 
   return result.rows.map((row: Record<string, unknown>) => ({
+    may_be_out_of_date: deserializeBoolean(row.may_be_out_of_date),
     card_id: row["card_id"] as string,
     node_id: (row["node_id"] as string | null) ?? null,
     title: row["title"] as string,
@@ -46,7 +55,7 @@ const postgresRankExpression = `CASE
         ELSE ts_rank(c.fts_vector, tsq.q)
       END`;
 
-function buildPostgresQuery(filters: SearchFilters, scoped: boolean): { sql: string; params: unknown[] } {
+function buildPostgresQuery(filters: SearchFilters, scoped: boolean, flag: string, weight: string): { sql: string; params: unknown[] } {
   const params: unknown[] = [];
   let idx = 1;
 
@@ -142,16 +151,16 @@ function buildPostgresQuery(filters: SearchFilters, scoped: boolean): { sql: str
     const sql = `WITH RECURSIVE ${subtreeCte}tsq AS (
     SELECT to_tsquery('simple', $${queryIdx}) AS q, to_tsquery('simple', $${wholeQueryIdx}) AS whole_q
   ), top AS (
-    SELECT c.id, c.title, c.card_type, c.content,
+    SELECT c.id, c.title, c.card_type, c.content, ${flag} AS may_be_out_of_date,
       (c.fts_vector @@ tsq.whole_q) AS whole_match,
-      ${postgresRankExpression} AS rank
+      ${postgresRankExpression}${weight} AS rank
     FROM cards c, tsq
     WHERE ${conditions.join("\n      AND ")}
     ORDER BY whole_match DESC, rank DESC, c.id ASC
     LIMIT $${limitIdx}
   )
   SELECT
-    top.id AS card_id,
+    top.id AS card_id, top.may_be_out_of_date,
     selected_node.node_id,
     top.title,
     top.card_type,
@@ -173,7 +182,7 @@ function buildPostgresQuery(filters: SearchFilters, scoped: boolean): { sql: str
     SELECT to_tsquery('simple', $${queryIdx}) AS q, to_tsquery('simple', $${wholeQueryIdx}) AS whole_q
   )
   SELECT
-    c.id AS card_id,
+    c.id AS card_id, ${flag} AS may_be_out_of_date,
     selected_node.node_id,
     c.title,
     c.card_type,
@@ -193,14 +202,14 @@ function buildPostgresQuery(filters: SearchFilters, scoped: boolean): { sql: str
   ) selected_node ON TRUE
   ${breadcrumbSelection}
   WHERE ${conditions.join("\n    AND ")}
-  ORDER BY (c.fts_vector @@ tsq.whole_q) DESC, ${postgresRankExpression} DESC
+  ORDER BY (c.fts_vector @@ tsq.whole_q) DESC, ${postgresRankExpression}${weight} DESC
   LIMIT $${limitIdx}`;
 
   return { sql, params };
 }
 
-async function searchPostgres(db: Queryable, filters: SearchFilters, scoped: boolean) {
-  const { sql, params } = buildPostgresQuery(filters, scoped);
+async function searchPostgres(db: Queryable, filters: SearchFilters, scoped: boolean, flag: string, weight: string) {
+  const { sql, params } = buildPostgresQuery(filters, scoped, flag, weight);
   return db.query(sql, params);
 }
 
@@ -208,7 +217,7 @@ async function searchPostgres(db: Queryable, filters: SearchFilters, scoped: boo
 // SQLite dynamic query builder
 // ---------------------------------------------------------------------------
 
-function buildSqliteQuery(filters: SearchFilters, ftsQueries: SearchMatchQueries, scoped: boolean): { sql: string; params: unknown[] } {
+function buildSqliteQuery(filters: SearchFilters, ftsQueries: SearchMatchQueries, scoped: boolean, flag: string, weight: string): { sql: string; params: unknown[] } {
   const params: unknown[] = [];
   let idx = 1;
 
@@ -316,8 +325,8 @@ function buildSqliteQuery(filters: SearchFilters, ftsQueries: SearchMatchQueries
     : "0";
 
   const orderBy = hasPrefixOnlyMatches
-    ? "(whole_matches.whole_rank IS NULL) ASC, COALESCE(whole_matches.whole_rank, rank) ASC"
-    : "rank";
+    ? `(whole_matches.whole_rank IS NULL) ASC, COALESCE(whole_matches.whole_rank, rank)${weight} ASC`
+    : `rank${weight}`;
 
   if (scoped) {
     // FTS5 highlight uses the index's token and phrase matches. Each matching
@@ -328,8 +337,8 @@ function buildSqliteQuery(filters: SearchFilters, ftsQueries: SearchMatchQueries
       / (80 + length(c.title) + length(COALESCE(c.content, '')) + length(COALESCE(c.tags, '')))`;
     const wholeMatch = hasPrefixOnlyMatches ? "(whole_matches.whole_rowid IS NOT NULL)" : "1";
     const sql = `${subtreeCte ? subtreeCte.trimEnd() + "," : "WITH"} ${wholeMatchCte}top AS MATERIALIZED (
-       SELECT c.id, c.title, c.card_type, ${wholeMatch} AS whole_match,
-              ${relevance} AS relevance,
+       SELECT c.id, c.title, c.card_type, ${wholeMatch} AS whole_match, ${flag} AS may_be_out_of_date,
+              (${relevance})${weight} AS relevance,
               snippet(cards_fts, -1, '<b>', '</b>', '...', 20) AS snippet
        FROM cards_fts
        CROSS JOIN cards c ON c.search_rowid = cards_fts.rowid
@@ -338,7 +347,7 @@ function buildSqliteQuery(filters: SearchFilters, ftsQueries: SearchMatchQueries
        ORDER BY whole_match DESC, relevance DESC, c.id ASC
        LIMIT $${limitIdx}
      )
-     SELECT c.id AS card_id, ${nodeIdSelection} AS node_id, c.title, c.card_type,
+     SELECT c.id AS card_id, c.may_be_out_of_date, ${nodeIdSelection} AS node_id, c.title, c.card_type,
             ${isSymlinkSelection} AS is_symlink, c.snippet
      FROM top c
      ORDER BY c.whole_match DESC, c.relevance DESC, c.id ASC`;
@@ -346,7 +355,7 @@ function buildSqliteQuery(filters: SearchFilters, ftsQueries: SearchMatchQueries
   }
 
   const sql = `${subtreeCte}SELECT
-         c.id AS card_id,
+         c.id AS card_id, ${flag} AS may_be_out_of_date,
          ${nodeIdSelection} AS node_id,
          c.title,
          c.card_type,
@@ -362,11 +371,11 @@ function buildSqliteQuery(filters: SearchFilters, ftsQueries: SearchMatchQueries
   return { sql, params };
 }
 
-async function searchSqlite(db: Queryable, filters: SearchFilters, scoped: boolean) {
+async function searchSqlite(db: Queryable, filters: SearchFilters, scoped: boolean, flag: string, weight: string) {
   const ftsQueries = buildSqliteFtsQueries(filters.query);
   if (ftsQueries === null) return { rows: [] };
 
-  const { sql, params } = buildSqliteQuery(filters, ftsQueries, scoped);
+  const { sql, params } = buildSqliteQuery(filters, ftsQueries, scoped, flag, weight);
   let result;
   try {
     result = await db.query(sql, params);

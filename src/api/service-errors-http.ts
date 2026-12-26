@@ -1,6 +1,6 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 
-import { ServiceError } from "../services/service-errors.js";
+import { CardVersionConflictError, ServiceError } from "../services/service-errors.js";
 import { invalidIdMessage, isUuid } from "../shared/uuid.js";
 
 const PATH_ID_LABELS: Record<string, string> = {
@@ -44,6 +44,14 @@ export async function validateRequestIds(req: FastifyRequest, reply: FastifyRepl
  */
 export function registerServiceErrors(app: FastifyInstance): void {
   app.setErrorHandler((error, _req: FastifyRequest, reply: FastifyReply) => {
+    if (error instanceof CardVersionConflictError) {
+      return reply.code(409).send({
+        error: error.code,
+        code: error.code,
+        current_version: error.currentVersion,
+        message: error.message,
+      });
+    }
     if (error instanceof ServiceError) {
       return reply.code(error.statusCode).send({ error: error.message, code: error.code });
     }

@@ -428,6 +428,12 @@
     "context_create_child_knowledge": "하위 지식 카드 생성"
   },
   "card": {
+    "disputed": "이의 제기됨",
+    "stale": "오래된 정보일 수 있음",
+    "lastCheck": "마지막 확인",
+    "markChecked": "확인 완료로 표시",
+    "markDisputed": "이의 제기",
+    "reason": "수정 이유 (선택)",
     "header": "카드 상세",
     "deleted": "이 카드는 삭제되었습니다.",
     "no_selection": "노드를 선택하면 카드 정보가 표시됩니다.",

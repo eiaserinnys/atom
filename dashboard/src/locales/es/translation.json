@@ -234,6 +234,12 @@
     "context_create_child_knowledge": "Crear tarjeta de conocimiento hija"
   },
   "card": {
+    "disputed": "En disputa",
+    "stale": "puede estar desactualizada",
+    "lastCheck": "Última revisión",
+    "markChecked": "Marcar como verificada",
+    "markDisputed": "Marcar como cuestionada",
+    "reason": "Motivo de la edición (opcional)",
     "header": "Detalle de tarjeta",
     "deleted": "Esta tarjeta ha sido eliminada.",
     "no_selection": "Seleccione un nodo para ver los detalles de la tarjeta.",

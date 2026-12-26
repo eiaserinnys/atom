@@ -1,6 +1,9 @@
 export type CardType = "structure" | "knowledge";
 
 export interface Card {
+  last_checked_at?: string | null;
+  dispute_state?: "disputed" | null;
+  may_be_out_of_date?: boolean;
   id: string;
   card_type: CardType;
   title: string;
@@ -91,6 +94,7 @@ export interface CreateCardInput {
 }
 
 export interface UpdateCardInput {
+  edit_reason?: string;
   title?: string;
   content?: string | null;
   tags?: string[];
@@ -114,6 +118,7 @@ export interface SearchFilters {
 }
 
 export interface SearchResult {
+  may_be_out_of_date?: boolean;
   card_id: string;
   node_id: string | null;
   title: string;
@@ -152,6 +157,7 @@ export interface BatchCreateItem {
 }
 
 export interface BatchUpdateItem {
+  edit_reason?: string;
   card_id: string;
   title?: string;
   content?: string | null;

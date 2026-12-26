@@ -11,7 +11,13 @@ export const cardApi = {
     return request(`/cards/${cardId}`);
   },
 
-  async updateCard(cardId: string, data: { title?: string; content?: string; expected_version?: number }): Promise<CardData> {
+  checkCard(id: string, state: 'checked' | 'disputed', expected_version: number) {
+    return request<CardData>('/cards/' + id + '/check', {
+      method: 'POST', body: JSON.stringify({ state, expected_version }),
+    });
+  },
+
+  async updateCard(cardId: string, data: { edit_reason?: string; title?: string; content?: string; expected_version?: number }): Promise<CardData> {
     const result = await request<UpdateCardResponse>(`/cards/${cardId}`, {
       method: 'PUT',
       body: JSON.stringify(data),
@@ -36,6 +42,7 @@ export const cardApi = {
 export type Writer = { person: string | null; key_name: string | null };
 export type VersionEntry = Writer & {
   id: string; version: number; kind: 'create' | 'edit' | 'move' | 'delete' | 'restore' | 'erase'; created_at: string;
+  edit_reason?: string | null;
   restored: boolean; reverted_to_version: number | null;
   from?: string | null; to?: string | null; canMoveBack?: boolean;
 };
@@ -47,7 +54,7 @@ export interface Comparison {
   tooLarge: boolean;
 }
 export const versionsApi = {
-  list: (id: string) => request<{ items: VersionEntry[]; editor: Writer; hidden: boolean; canErase?: boolean }>(`/cards/${id}/versions`),
+  list: (id: string) => request<{ items: VersionEntry[]; editor: Writer; checker?: Writer; hidden: boolean; canErase?: boolean }>(`/cards/${id}/versions`),
   compare: (id: string, left: number, right: number) =>
     request<Comparison>(`/cards/${id}/versions/${left}/compare/${right}`),
   restore: (id: string, version: number, expected_version: number) =>
