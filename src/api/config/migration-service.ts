@@ -28,8 +28,10 @@ export type ConfigMigrationResult =
 const permissionColumns = {
   card_revisions: ['id', 'seq', 'card_id', 'version', 'kind', 'card_type', 'title', 'content', 'references', 'tags',
     'content_timestamp', 'source_type', 'source_ref', 'author_user_id', 'author_key_id', 'actor_user_id',
-    'actor_key_id', 'home_node_id', 'ancestor_ids', 'new_ancestor_ids', 'had_own_grants', 'deletion_id', 'written_at', 'created_at'],
-  deleted_nodes: ['deletion_id', 'node_id', 'card_id', 'parent_node_id', 'position', 'is_symlink', 'had_own_grants'],
+    'actor_key_id', 'home_node_id', 'ancestor_ids', 'new_ancestor_ids', 'had_own_grants', 'deletion_id', 'written_at', 'created_at',
+    'card_created_at', 'created_by_user_id', 'created_by_key_id', 'created_by', 'updated_by', 'reverted_to_version'],
+  deleted_nodes: ['deletion_id', 'node_id', 'card_id', 'parent_node_id', 'position', 'is_symlink', 'had_own_grants',
+    'node_created_at', 'journal_limit', 'deleted_at'],
   admin_keys: ['id', 'name', 'secret_hash', 'is_active', 'created_by', 'created_at', 'last_used_at'],
   groups: ['id', 'name'],
   group_members: ['group_id', 'user_id'],
@@ -172,7 +174,12 @@ async function copySqliteRowsToPostgres(
     for (const table of permissionTables) {
       if (!sourceTables.has(table)) continue;
       const columns = permissionColumns[table];
-      const rows = sqliteDb.prepare(`SELECT * FROM ${table}`).all();
+      const history = table === "card_revisions";
+      const rows = sqliteDb.prepare(`SELECT * FROM ${table}${history ? " ORDER BY seq" : ""}`).all();
+      const offset = history && rows.length
+        ? BigInt((await tx.query("SELECT COALESCE(MAX(seq), 0) AS last_seq FROM card_revisions")).rows[0]!["last_seq"] as string)
+        : 0n;
+      const copiedAt = new Date();
       const values = columns.map((_, index) => `$${index + 1}`).join(', ');
       for (const row of rows) {
         await tx.query(
@@ -180,6 +187,8 @@ async function copySqliteRowsToPostgres(
            ON CONFLICT (${permissionPrimaryKeys[table]}) DO NOTHING`,
           columns.map((column) => {
             const value = row[column];
+            if (history && column === "seq") return (offset + BigInt(value as number)).toString();
+            if (column === "deleted_at") return value ?? copiedAt;
             if (["everyone", "confirmed", "is_active", "is_symlink", "had_own_grants"].includes(column)) return Boolean(value);
             if (column === "references" || column === "tags") return value == null ? null : parseSqliteJsonArrayField(value);
             return column === "source" ? value ?? "manual" : value;
@@ -228,6 +237,7 @@ async function copyUsers(sqliteDb: SqliteMigrationDatabase, tx: Queryable): Prom
         ['cards', 'updated_by_user_id'],
         ['card_revisions', 'actor_user_id'],
         ['card_revisions', 'author_user_id'],
+        ['card_revisions', 'created_by_user_id'],
         ['move_requests', 'requested_by_user_id'],
         ['move_requests', 'decided_by_user_id'],
       ]) {
