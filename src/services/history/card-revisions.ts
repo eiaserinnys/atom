@@ -2,14 +2,18 @@ import { randomUUID } from "node:crypto";
 import type { Queryable } from "../../db/queryable.js";
 import type { BranchCaller } from "../access/branch-access.js";
 
-async function ancestors(db: Queryable, parent: string | null): Promise<string> {
+async function ancestors(db: Queryable, parent: string | null, home: string): Promise<string> {
   if (!parent) return "[]";
+  // A batch can temporarily form a cycle before its final child ordering.
   const { rows } = await db.query(
     `WITH RECURSIVE path AS (
-       SELECT id, parent_node_id, 0 AS depth FROM tree_nodes WHERE id = $1
+       SELECT id, parent_node_id, 0 AS depth, '|' || CAST(id AS TEXT) || '|' AS visited
+       FROM tree_nodes WHERE id = $1
        UNION ALL
-       SELECT n.id, n.parent_node_id, p.depth + 1 FROM tree_nodes n JOIN path p ON n.id = p.parent_node_id
-     ) SELECT id FROM path ORDER BY depth`, [parent],
+       SELECT n.id, n.parent_node_id, p.depth + 1, p.visited || CAST(n.id AS TEXT) || '|'
+       FROM tree_nodes n JOIN path p ON n.id = p.parent_node_id
+       WHERE n.id <> $2 AND p.visited NOT LIKE '%|' || CAST(n.id AS TEXT) || '|%'
+     ) SELECT id FROM path ORDER BY depth`, [parent, home],
   );
   return JSON.stringify(rows.map(row => row.id));
 }
@@ -49,7 +53,7 @@ export async function recordRevision(db: Queryable, change: Change, caller?: Bra
      FROM cards WHERE id = $11`,
     [randomUUID(), change.kind, caller?.subject === "user" ? caller.id : null,
       caller?.subject === "key" ? caller.id : null, home.node_id,
-      await ancestors(db, home.parent_node_id), move ? await ancestors(db, change.parent) : null,
+      await ancestors(db, home.parent_node_id, home.node_id), move ? await ancestors(db, change.parent, home.node_id) : null,
       deleting ? change.time : new Date().toISOString(), deleting ? change.deletionId : null, home.node_id, home.id],
   );
 }

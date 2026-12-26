@@ -143,8 +143,8 @@ describe.each(["postgres", "sqlite"] as const)("card revisions on %s", backend =
       expect(before.rows[0].version).toBe(3);
       expect(before.rows[0].title).not.toBe(history.rows[1].title);
       await db.query("ALTER TABLE card_revisions RENAME TO unavailable");
-      await expect(updateCard(card.id, { title: "failed" })).rejects.toThrow();
-      await expect(createCard({ card_type: "knowledge", title: "failed" })).rejects.toThrow();
+      await expect(updateCard(card.id, { title: "failed" })).rejects.toMatchObject({ message: expect.stringContaining("card_revisions") });
+      await expect(createCard({ card_type: "knowledge", title: "failed" })).rejects.toMatchObject({ message: expect.stringContaining("card_revisions") });
       expect((await db.query("SELECT * FROM cards")).rows).toEqual(before.rows);
       expect((await db.query("SELECT * FROM tree_nodes")).rows).toHaveLength(1);
     });
