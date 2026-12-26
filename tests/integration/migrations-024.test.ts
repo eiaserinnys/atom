@@ -11,7 +11,8 @@ describe.each(["postgres", "sqlite"] as const)("migration 024 on %s", (backend) 
       const before = (await db.query(keys)).rows;
       await upgrade();
       await upgrade();
-      expect((await db.query(keys)).rows).toStrictEqual(before.map(row => ({ ...row, owner_user_id: null })));
+      const after = (await db.query(keys)).rows.map(row => ({ ...row }));
+      expect(after).toStrictEqual(before.map(row => ({ ...row, owner_user_id: null })));
     }, "024");
   });
 
