@@ -37,8 +37,8 @@ export async function insertCard(
   creator?: { subject: "user" | "key"; id: string },
 ): Promise<Card> {
   const id = crypto.randomUUID();
-  const creatorColumns = creator ? ", created_by_user_id, created_by_key_id" : "";
-  const creatorParameters = creator ? ", $12, $13" : "";
+  const creatorColumns = creator ? ", created_by_user_id, created_by_key_id, updated_by_user_id, updated_by_key_id" : "";
+  const creatorParameters = creator ? ", $12, $13, $14, $15" : "";
   const result = await db.query(
     `INSERT INTO cards (id, card_type, title, content, tags, "references", content_timestamp, source_type, source_ref, created_by, updated_by${creatorColumns})
      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11${creatorParameters})
@@ -55,7 +55,8 @@ export async function insertCard(
       input.source_ref ?? null,
       agentId ?? null,
       agentId ?? null,
-      ...(creator ? [creator.subject === "user" ? creator.id : null, creator.subject === "key" ? creator.id : null] : []),
+      ...(creator ? [creator.subject === "user" ? creator.id : null, creator.subject === "key" ? creator.id : null,
+        creator.subject === "user" ? creator.id : null, creator.subject === "key" ? creator.id : null] : []),
     ]
   );
   return rowToCard(result.rows[0]);
@@ -92,13 +93,23 @@ export type UpdateCardResult =
   | { conflict: true; actualVersion: number }
   | null;
 
+// Single-user clients can edit before the upgrade. Check the card schema,
+// never the presence of the history table: losing that table must fail a write.
+export async function hasRevisionColumns(db: Queryable, engine: "postgres" | "sqlite") {
+  const sql = engine === "postgres"
+    ? "SELECT 1 FROM pg_attribute WHERE attrelid = 'cards'::regclass AND attname = 'updated_by_user_id' AND NOT attisdropped"
+    : "SELECT 1 FROM pragma_table_info('cards') WHERE name = 'updated_by_user_id'";
+  return (await db.query(sql)).rows.length > 0;
+}
+
 export async function updateCardById(
   db: Queryable,
   id: string,
   input: UpdateCardInput,
   contentChanged: boolean,
   agentId?: string,
-  expectedVersion?: number
+  expectedVersion?: number,
+  caller?: { subject: "user" | "key"; id: string } | null,
 ): Promise<UpdateCardResult> {
   const sets: string[] = [];
   const values: unknown[] = [];
@@ -162,6 +173,12 @@ export async function updateCardById(
          ELSE NULL
        END`
     );
+  }
+
+  // null indicates a pre-upgrade schema. An unknown editor clears both IDs.
+  if (caller !== null) {
+    sets.push(`updated_by_user_id = $${idx++}`, `updated_by_key_id = $${idx++}`);
+    values.push(caller?.subject === "user" ? caller.id : null, caller?.subject === "key" ? caller.id : null);
   }
 
   // bump version

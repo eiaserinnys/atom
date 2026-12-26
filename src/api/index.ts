@@ -1,3 +1,4 @@
+import { startRevisionExpiry } from "../services/history/card-revision-expiry.js";
 import { rejectAdminKeyOutsideApi } from "./admin-key-auth.js";
 import { registerHistory } from "./history.js";
 import { registerRoutes } from "./register-routes.js";
@@ -52,7 +53,9 @@ registerRoutes(app, {
   openAI: createOpenAIConfigRoutes({ db, sync: embeddingSync }),
   dashboardDir: process.env["DASHBOARD_DIR"]?.trim(),
 });
+let stopExpiry: ReturnType<typeof startRevisionExpiry> | undefined;
 app.addHook("onClose", async () => {
+  await stopExpiry?.();
   await embeddingSync.stop();
   await neighborService.waitForLoad();
   await closeDb();
@@ -87,6 +90,7 @@ const start = async (): Promise<void> => {
   await loadAdapters(adapterRegistry);
   await app.listen({ port, host: process.env["API_HOST"]?.trim() || (isAuthBypassEnabled() ? "127.0.0.1" : "0.0.0.0") });
   embeddingSync.start();
+  stopExpiry = startRevisionExpiry(db);
 };
 
 start().catch((err) => {

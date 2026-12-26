@@ -1,3 +1,4 @@
+import { recordRevision } from "./history/card-revisions.js";
 import type { BranchCaller } from "./access/branch-access.js";
 import { requireMoveWrite, requireNodeWrite, requireVisibleParent } from "./access/write-access.js";
 import { moveNode, selectNodeById } from "../db/queries/tree.js";
@@ -67,6 +68,7 @@ export async function processBatchMoves({
     );
     warnings.push(...moveWarnings);
 
+    await recordRevision(db, { kind: "move", nodeId: item.node_id, parent: effectiveParent }, caller);
     const movedNode = await moveNode(db, item.node_id, effectiveParent, key);
     if (!movedNode) {
       throw await nodeNotFound(item.node_id, "Node", db);

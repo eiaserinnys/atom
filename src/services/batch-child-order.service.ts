@@ -1,3 +1,4 @@
+import { recordRevision } from "./history/card-revisions.js";
 import type { BranchCaller } from "./access/branch-access.js";
 import { requireMoveWrite, requireNodeWrite, requireVisibleParent } from "./access/write-access.js";
 import { selectNodeById } from "../db/queries/tree.js";
@@ -55,6 +56,7 @@ async function applyChildOrder(
 
   for (let i = 0; i < childOrder.order.length; i++) {
     const nodeId = childOrder.order[i];
+    await recordRevision(db, { kind: "move", nodeId, parent: parentNodeId }, caller);
     await updateOrderedNode(db, parentNodeId, keys[i], nodeId);
 
     const movedNode = await selectNodeById(db, nodeId);

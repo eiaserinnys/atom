@@ -1,3 +1,4 @@
+import { recordRevision } from "./history/card-revisions.js";
 import type { BranchCaller } from "./access/branch-access.js";
 import { preserveHiddenReferences, requireCardHome } from "./access/write-access.js";
 import { updateCardById } from "../db/queries/cards.js";
@@ -49,13 +50,15 @@ async function updateBatchCard(
   await requireCardHome(db, caller, cardId, true);
   fields.references = await preserveHiddenReferences(db, caller, cardId, fields.references);
   const contentChanged = fields.content !== undefined;
+  await recordRevision(db, { kind: "edit", cardId, expectedVersion }, caller);
   const updateResult = await updateCardById(
     db,
     cardId,
     fields,
     contentChanged,
     actor ?? undefined,
-    expectedVersion
+    expectedVersion,
+    caller,
   );
   if (updateResult === null) {
     throw await cardNotFound(cardId, db);

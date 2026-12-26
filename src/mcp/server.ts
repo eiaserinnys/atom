@@ -1,3 +1,4 @@
+import { startRevisionExpiry } from "../services/history/card-revision-expiry.js";
 import { explainDisabledWriteTools } from "./tool-scope.js";
 import { createHistoryQueue, historyDays } from "../services/history/writer.js";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
@@ -31,12 +32,13 @@ async function main(): Promise<void> {
   const agentId = process.env['MCP_AGENT_ID'] ?? 'stdio-agent';
   registerAllTools(server, { agentId, neighbors: null });
   const days = historyDays();
-  if (days !== undefined) {
-    const onError = (error: unknown) => console.error("History write failed:", error);
-    const history = createHistoryQueue(db, days, onError);
-    explainDisabledWriteTools(server, "write", history);
-    server.server.onclose = () => { void history.close().catch(onError); };
-  }
+  const stopExpiry = startRevisionExpiry(db);
+  const onError = (error: unknown) => console.error("History write failed:", error);
+  const history = days === undefined ? undefined : createHistoryQueue(db, days, onError);
+  if (history) explainDisabledWriteTools(server, "write", history);
+  server.server.onclose = async () => {
+    await Promise.all([stopExpiry(), history?.close().catch(onError)]);
+  };
 
   const transport = new StdioServerTransport();
   await server.connect(transport);
