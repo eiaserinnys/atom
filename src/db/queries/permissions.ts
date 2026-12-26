@@ -7,7 +7,7 @@ export async function listPermissionSubjects(db: Queryable) {
     db.query<{ id: string; name: string; email: string; role: string; access_scope: BranchCaller['accessScope']; api_managed: unknown }>(
       "SELECT id, COALESCE(display_name, email) AS name, email, role, access_scope, api_managed FROM users WHERE is_active = TRUE ORDER BY name"),
     db.query<{ id: string; name: string; agent_id: string; scope: string; access_scope: BranchCaller['accessScope']; api_managed: unknown }>(
-      "SELECT id, COALESCE(display_name, agent_id) AS name, agent_id, scope, access_scope, api_managed FROM agents WHERE is_active = TRUE ORDER BY name"),
+      "SELECT id, COALESCE(display_name, agent_id) AS name, agent_id, scope, access_scope, api_managed FROM agents WHERE owner_user_id IS NULL AND is_active = TRUE ORDER BY name"),
     db.query<{ id: string; name: string }>("SELECT id, name FROM groups ORDER BY name"),
     db.query<{ group_id: string; user_id: string }>("SELECT group_id, user_id FROM group_members"),
     db.query<{ everyone: unknown }>("SELECT * FROM branch_grants ORDER BY id"),
@@ -24,7 +24,7 @@ export async function listPermissionSubjects(db: Queryable) {
 
 export async function setAccessScope(db: Queryable, subject: BranchCaller['subject'], id: string, scope: BranchCaller['accessScope']) {
   const target = subject === 'user' ? "users" : "agents";
-  const eligible = subject === 'user' ? "AND role <> 'admin'" : "";
+  const eligible = subject === 'user' ? "AND role <> 'admin'" : "AND owner_user_id IS NULL";
   const result = await db.query(
     `UPDATE ${target} SET access_scope = $1, api_managed = FALSE WHERE id = $2 ${eligible} RETURNING id`,
     [scope, id],
@@ -95,6 +95,7 @@ export async function permissionSubjectExists(
 ): Promise<boolean> {
   const tables = { user: 'users', key: 'agents', group: 'groups' } as const;
   const active = subject === 'group' ? '' : ' AND is_active = TRUE';
-  const result = await db.query(`SELECT id FROM ${tables[subject]} WHERE id = $1${active}`, [id]);
+  const independent = subject === 'key' ? ' AND owner_user_id IS NULL' : '';
+  const result = await db.query(`SELECT id FROM ${tables[subject]} WHERE id = $1${active}${independent}`, [id]);
   return result.rows.length > 0;
 }

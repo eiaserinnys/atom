@@ -309,6 +309,8 @@
     "role_viewer": "열람자"
   },
   "agents": {
+    "owner": "소유자 {{name}}",
+    "confirm_delete": "{{name}} 키를 영구 삭제할까요? 키를 다시 쓸 수 없고 카드와 버전에서 키 연결이 사라집니다. 연결을 유지하려면 비활성화하세요.",
     "title": "API 키 관리",
     "agent_id_required": "에이전트 ID를 입력하세요.",
     "desc": "API 시크릿은 지금만 표시됩니다. 안전한 곳에 저장하세요.",

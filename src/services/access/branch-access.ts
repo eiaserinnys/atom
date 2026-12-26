@@ -3,9 +3,17 @@ import type { Queryable } from "../../db/adapter.js";
 export type BranchCaller = {
   subject: "user" | "key";
   id: string;
+  keyId?: string;
   accessScope: "all" | "branches";
   canWrite: boolean;
 };
+
+export type CardActor = Pick<BranchCaller, "subject" | "id" | "keyId">;
+
+export function cardActorIds(caller?: CardActor): [string | null, string | null] {
+  return [caller?.subject === "user" ? caller.id : null,
+    caller?.subject === "key" ? caller.id : caller?.keyId ?? null];
+}
 
 export type AccessLevel = "none" | "read" | "write";
 

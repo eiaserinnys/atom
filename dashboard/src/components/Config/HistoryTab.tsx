@@ -147,7 +147,7 @@ export function HistoryTab() {
         </div>
         <div className="min-w-0 break-words sm:text-right">
           <time dateTime={entry.occurred_at}>{new Date(entry.occurred_at).toLocaleString(i18n.language)}</time>
-          <p className="text-muted-foreground">{entry.user_name ?? entry.key_name ?? entry.user_id ?? entry.key_id ?? t('history.unknown_caller')}</p>
+          <p className="text-muted-foreground">{[entry.user_name ?? entry.user_id, entry.key_name ?? entry.key_id].filter(Boolean).join(' · ') || t('history.unknown_caller')}</p>
           {entry.node_id && <p className="text-muted-foreground">{entry.node_title && <>{entry.node_title} · </>}{entry.node_id}</p>}
         </div>
       </div>)}

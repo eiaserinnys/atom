@@ -1,3 +1,4 @@
+import { cardActorIds, type CardActor } from "../../services/access/branch-access.js";
 import type { Card, CreateCardInput, UpdateCardInput } from "../../shared/types.js";
 import type { Queryable } from "../queryable.js";
 import { serializeArray, deserializeArray } from "../utils.js";
@@ -34,7 +35,7 @@ export async function insertCard(
   db: Queryable,
   input: CreateCardInput,
   agentId?: string,
-  creator?: { subject: "user" | "key"; id: string },
+  creator?: CardActor,
 ): Promise<Card> {
   const id = crypto.randomUUID();
   const creatorColumns = creator ? ", created_by_user_id, created_by_key_id, updated_by_user_id, updated_by_key_id" : "";
@@ -55,8 +56,7 @@ export async function insertCard(
       input.source_ref ?? null,
       agentId ?? null,
       agentId ?? null,
-      ...(creator ? [creator.subject === "user" ? creator.id : null, creator.subject === "key" ? creator.id : null,
-        creator.subject === "user" ? creator.id : null, creator.subject === "key" ? creator.id : null] : []),
+      ...(creator ? [...cardActorIds(creator), ...cardActorIds(creator)] : []),
     ]
   );
   return rowToCard(result.rows[0]);
@@ -109,7 +109,7 @@ export async function updateCardById(
   contentChanged: boolean,
   agentId?: string,
   expectedVersion?: number,
-  caller?: { subject: "user" | "key"; id: string } | null,
+  caller?: CardActor | null,
 ): Promise<UpdateCardResult> {
   const sets: string[] = [];
   const values: unknown[] = [];
@@ -178,7 +178,7 @@ export async function updateCardById(
   // null indicates a pre-upgrade schema. An unknown editor clears both IDs.
   if (caller !== null) {
     sets.push(`updated_by_user_id = $${idx++}`, `updated_by_key_id = $${idx++}`);
-    values.push(caller?.subject === "user" ? caller.id : null, caller?.subject === "key" ? caller.id : null);
+    values.push(...cardActorIds(caller));
   }
 
   // bump version

@@ -309,6 +309,8 @@
     "role_viewer": "viewer"
   },
   "agents": {
+    "owner": "Owned by {{name}}",
+    "confirm_delete": "Delete {{name}} permanently? The key will stop working and cards and versions will lose their links to it. Turn it off instead to keep those links.",
     "title": "API Keys",
     "agent_id_required": "Enter an agent ID.",
     "desc": "API secret is shown only once. Store it in a safe place.",

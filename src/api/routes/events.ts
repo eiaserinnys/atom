@@ -1,3 +1,4 @@
+import type { BranchCaller } from "../../services/access/branch-access.js";
 import { projectNodeAccess } from "./node-access-payload.js";
 import type { FastifyInstance } from "fastify";
 import { eventBus } from "../../events/eventBus.js";
@@ -69,6 +70,43 @@ function viewerPatch(patch: Exclude<AtomEvent, { type: "batch:completed" }>) {
   return "node" in patch ? { ...patch, node: projectNodeAccess(patch.node, false) } : patch;
 }
 
+export async function projectEvent(event: AtomEvent, caller: BranchCaller, visible: Set<string> | undefined,
+  write: (event: object) => void): Promise<Set<string> | undefined> {
+  if (caller.accessScope === "branches") {
+    const db = readDatabase(getDb(), caller);
+    const next = await visibleNodes(db);
+    const patches = event.type === "batch:completed" ? event.patches : [event];
+    // A whole-tree stream needs a baseline only when its scope narrows.
+    // Include placements deleted by the triggering event.
+    if (!visible) {
+      visible = await visibleNodes(getDb());
+      for (const patch of patches) {
+        if (patch.type === "node:deleted") visible.add(patch.nodeId);
+        if (patch.type === "card:deleted") {
+          for (const nodeId of patch.nodeIds) visible.add(nodeId);
+        }
+      }
+    }
+    for (const nodeId of visible) {
+      if (!next.has(nodeId)) write({ type: "node:deleted", nodeId });
+    }
+    visible = next;
+    for (const patch of patches) {
+      const scoped = await scopedPatch(patch, db, next);
+      if (scoped) write(scoped);
+    }
+    return visible;
+  }
+  if (!caller.canWrite) {
+    write(event.type === "batch:completed"
+      ? { ...event, patches: event.patches.map(viewerPatch) }
+      : viewerPatch(event));
+    return undefined;
+  }
+  write(event);
+  return undefined;
+}
+
 export async function eventsRoutes(app: FastifyInstance): Promise<void> {
   // GET /events — SSE endpoint for real-time atom events
   app.get("/events", async (req, reply) => {
@@ -125,40 +163,9 @@ export async function eventsRoutes(app: FastifyInstance): Promise<void> {
             close();
             return;
           }
-          if (user.role !== "admin" && user.access_scope === "branches") {
-            const db = readDatabase(getDb(), {
-              subject: "user", id: user.id, accessScope: "branches", canWrite: user.role !== "viewer",
-            });
-            const next = await visibleNodes(db);
-            const patches = event.type === "batch:completed" ? event.patches : [event];
-            // A whole-tree stream needs a baseline only when its scope narrows.
-            // Include placements deleted by the triggering event.
-            if (!visible) {
-              visible = await visibleNodes(getDb());
-              for (const patch of patches) {
-                if (patch.type === "node:deleted") visible.add(patch.nodeId);
-                if (patch.type === "card:deleted") {
-                  for (const nodeId of patch.nodeIds) visible.add(nodeId);
-                }
-              }
-            }
-            for (const nodeId of visible) {
-              if (!next.has(nodeId)) write({ type: "node:deleted", nodeId });
-            }
-            visible = next;
-            for (const patch of patches) {
-              const scoped = await scopedPatch(patch, db, next);
-              if (scoped) write(scoped);
-            }
-            return;
-          }
-          visible = undefined;
-          if (user.role === "viewer") {
-            write(event.type === "batch:completed"
-              ? { ...event, patches: event.patches.map(viewerPatch) }
-              : viewerPatch(event));
-            return;
-          }
+          visible = await projectEvent(event, { subject: "user", id: user.id,
+            accessScope: user.role === "admin" ? "all" : user.access_scope ?? "all", canWrite: user.role !== "viewer" }, visible, write);
+          return;
         }
         write(event);
       };

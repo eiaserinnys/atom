@@ -254,7 +254,11 @@ export const configRoutes: FastifyPluginAsync = async (app) => {
       const secretHash = await bcrypt.hash(plainSecret, 10);
       const agent = await permissionMutation(getDb(), "reissue_key", req.mutationCaller,
         tx => updateAgentSecret(tx, id, secretHash), () => ({ id, credential_rotated: true }));
-      if (!agent) return reply.code(404).send({ error: 'Agent not found' });
+      if (!agent) {
+        const owned = await getDb().query("SELECT id FROM agents WHERE id = $1 AND owner_user_id IS NOT NULL", [id]);
+        if (owned.rows.length) return reply.code(403).send({ error: 'Use the admin API to reissue an owner-bound key' });
+        return reply.code(404).send({ error: 'Agent not found' });
+      }
       agentKeyVerifier.clear();
 
       return reply.send({
@@ -263,6 +267,23 @@ export const configRoutes: FastifyPluginAsync = async (app) => {
       });
     }
   );
+
+  app.delete<{ Params: { id: string } }>('/api/config/agents/:id', async (req, reply) => {
+    if (!requireRole(req, reply, 'admin')) return;
+    const { id } = req.params;
+    const deleted = await permissionMutation(getDb(), "delete_key", req.mutationCaller, async tx => {
+      const { rows } = await tx.query(
+        "DELETE FROM agents WHERE id = $1 AND owner_user_id IS NOT NULL RETURNING id, agent_id, display_name AS name, owner_user_id", [id]);
+      return rows[0];
+    }, key => key);
+    if (!deleted) {
+      const existing = await getDb().query("SELECT id FROM agents WHERE id = $1", [id]);
+      if (existing.rows.length) return reply.code(409).send({ error: "Only keys with an owner can be deleted" });
+      return reply.code(404).send({ error: "Key not found" });
+    }
+    agentKeyVerifier.clear();
+    return reply.code(204).send();
+  });
 
   // PATCH /api/config/agents/:id — update agent (admin only)
   app.patch<{
