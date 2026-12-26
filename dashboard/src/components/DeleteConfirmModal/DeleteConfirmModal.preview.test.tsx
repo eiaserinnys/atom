@@ -63,8 +63,15 @@ describe('DeleteConfirmModal wording follows the preview', () => {
   });
 
 
-  const permanent = (total: number, links = 0) =>
-    (links > 0 ? english.delete_modal.cards_permanent_links : english.delete_modal.cards_permanent)
+  test('permanent erasure never offers recovery', async () => {
+    const eraseHistory = english.deleted.eraseGone.replace('{{title}}', 'Card');
+    await renderModal(<DeleteConfirmModal title="Card" eraseHistory={eraseHistory} onClose={vi.fn()} onConfirm={vi.fn()} />);
+    expect(container.textContent).toContain('Permanently erase all saved versions of “Card”? The card cannot be brought back afterwards.');
+    expect(container.textContent).not.toContain('30 days');
+  });
+
+  const notice = (total: number, links = 0) =>
+    (links > 0 ? english.delete_modal.cards_deleted_links : english.delete_modal.cards_deleted)
       .replace('{{total}}', String(total))
       .replace('{{links}}', String(links));
 
@@ -105,28 +112,28 @@ describe('DeleteConfirmModal wording follows the preview', () => {
     await renderModal(modal({ isSymlink: true, preview: ready(0) }));
 
     expect(container.textContent).toContain(english.delete_modal.link_card_stays);
-    expect(container.textContent).not.toContain('permanently');
+    expect(container.textContent).not.toContain('30 days');
     expect(container.querySelector('svg')).toBeNull();
     expect(confirmButton().disabled).toBe(false);
   });
 
-  test('a symlink that deletes cards shows the node notice with their number and no card-stays line', async () => {
+  test('a symlink that deletes cards shows a permanent deletion notice with their number and no card-stays line', async () => {
     await renderModal(modal({ isSymlink: true, preview: ready(1) }));
 
-    expect(container.textContent).toContain(permanent(1));
+    expect(container.textContent).toContain("Cards to be deleted: 1. Cards deleted through their last link are permanently deleted and cannot be restored.");
     expect(container.textContent).not.toContain(english.delete_modal.link_card_stays);
-    expect(container.textContent!.match(/permanently/g)).toHaveLength(1);
+    expect(container.textContent).not.toContain('30 days');
     expect(confirmButton().disabled).toBe(false);
 
     await renderModal(modal({ isSymlink: true, preview: ready(3) }));
-    expect(container.textContent).toContain(permanent(3));
+    expect(container.textContent).toContain("Cards to be deleted: 3. Cards deleted through their last link");
   });
 
   test('while a symlink preview loads it shows the node checking line and locks confirm', async () => {
     await renderModal(modal({ isSymlink: true, preview: { status: 'loading' } }));
 
     expect(container.textContent).toContain(english.delete_modal.checking);
-    expect(container.textContent).not.toContain('permanently');
+    expect(container.textContent).not.toContain('30 days');
     expect(container.textContent).not.toContain(english.delete_modal.link_card_stays);
     expect(confirmButton().disabled).toBe(true);
   });
@@ -134,17 +141,19 @@ describe('DeleteConfirmModal wording follows the preview', () => {
   test('when a symlink preview failed it warns the card may go with the last link and opens confirm', async () => {
     await renderModal(modal({ isSymlink: true, preview: { status: 'error' } }));
 
+    expect(container.textContent).not.toContain('30 days');
+    expect(container.textContent).toContain('cannot be restored');
     expect(container.textContent).toContain(english.delete_modal.cards_unknown_link);
     expect(container.textContent).not.toContain(english.delete_modal.link_card_stays);
     expect(confirmButton().disabled).toBe(false);
   });
 
-  test('a node whose cards are deleted shows their number and that it cannot be undone', async () => {
+  test('a node whose cards are deleted shows their number and the recovery period', async () => {
     await renderModal(modal({ preview: ready(3) }));
 
     expect(container.textContent).toContain(english.delete_modal.title_node);
     expect(container.textContent).toContain(sentence('body_node'));
-    expect(container.textContent).toContain(permanent(3));
+    expect(container.textContent).toContain(notice(3));
     expect(container.textContent).not.toContain('Links in other places');
     expect(confirmButton().disabled).toBe(false);
   });
@@ -152,9 +161,9 @@ describe('DeleteConfirmModal wording follows the preview', () => {
   test('a node whose deleted cards have links in other places shows both numbers in one warning', async () => {
     await renderModal(modal({ preview: ready(2, 3) }));
 
-    expect(container.textContent).toContain(permanent(2, 3));
+    expect(container.textContent).toContain(notice(2, 3));
     expect(container.textContent).toContain('Links in other places deleted with them: 3');
-    expect(container.textContent!.match(/permanently/g)).toHaveLength(1);
+    expect(container.textContent!.match(/30 days/g)).toHaveLength(1);
     expect(container.querySelector('svg')).not.toBeNull();
     expect(confirmButton().disabled).toBe(false);
   });
@@ -162,7 +171,8 @@ describe('DeleteConfirmModal wording follows the preview', () => {
   test('a symlink that deletes cards with links in other places shows both numbers too', async () => {
     await renderModal(modal({ isSymlink: true, preview: ready(1, 2) }));
 
-    expect(container.textContent).toContain(permanent(1, 2));
+    expect(container.textContent).toContain('Cards to be deleted: 1. Links in other places deleted with them: 2. Cards deleted through their last link');
+    expect(container.textContent).not.toContain('30 days');
     expect(container.textContent).not.toContain(english.delete_modal.link_card_stays);
   });
 
@@ -171,7 +181,7 @@ describe('DeleteConfirmModal wording follows the preview', () => {
 
     const dialog = container.querySelector('h2')!.parentElement!;
     expect([...dialog.children].map(child => child.textContent)).toHaveLength(3);
-    expect(container.textContent).not.toContain('permanently');
+    expect(container.textContent).not.toContain('30 days');
     expect(container.querySelector('svg')).toBeNull();
   });
 
@@ -179,13 +189,14 @@ describe('DeleteConfirmModal wording follows the preview', () => {
     await renderModal(modal({ preview: { status: 'loading' } }));
 
     expect(container.textContent).toContain(english.delete_modal.checking);
-    expect(container.textContent).not.toContain('permanently');
+    expect(container.textContent).not.toContain('30 days');
     expect(confirmButton().disabled).toBe(true);
   });
 
   test('when the preview failed it shows the general warning and opens the confirm button', async () => {
     await renderModal(modal({ preview: { status: 'error' } }));
 
+    expect(container.textContent).toContain('30 days');
     expect(container.textContent).toContain(english.delete_modal.cards_unknown);
     expect(english.delete_modal.cards_unknown).toContain('links in other places');
     expect(confirmButton().disabled).toBe(false);
@@ -198,7 +209,7 @@ describe('DeleteConfirmModal wording follows the preview', () => {
     const texts = [...dialog.children].map(child => child.textContent);
     expect(texts[0]).toBe(english.delete_modal.title_node);
     expect(texts[1]).toBe(sentence('body_node'));
-    expect(texts[2]).toBe(permanent(1));
+    expect(texts[2]).toBe(notice(1));
     expect(texts).toHaveLength(4);
     expect(container.textContent!.match(/"Card"/g)).toHaveLength(1);
     expect(Object.keys(english.delete_modal)).not.toContain('desc');
@@ -213,10 +224,10 @@ describe('DeleteConfirmModal wording follows the preview', () => {
     expect(korean.delete_modal.body_node).toBe('"{{name}}" 항목과 그 아래가 모두 삭제됩니다.');
     expect(korean.delete_modal.body_link).toBe('"{{name}}" 링크가 삭제됩니다.');
     expect(korean.delete_modal.link_card_stays).toBe('원본 카드는 남습니다.');
-    expect(korean.delete_modal.cards_permanent).toBe('카드 {{total}}개가 영구 삭제되며 되돌릴 수 없습니다.');
-    expect(korean.delete_modal.cards_permanent_links)
-      .toBe('카드 {{total}}개가 영구 삭제되고 다른 자리 링크 {{links}}개도 함께 지워집니다. 되돌릴 수 없습니다.');
-    expect(korean.delete_modal.cards_unknown).toBe('이 항목과 그 아래의 카드는 다른 자리 링크까지 함께 영구 삭제됩니다.');
+    expect(korean.delete_modal.cards_deleted).toBe('카드 {{total}}개가 삭제됩니다. 권한이 있는 사람은 최대 30일 동안 「삭제한 카드」에서 복원할 수 있습니다.');
+    expect(korean.delete_modal.cards_deleted_links).toBe('카드 {{total}}개와 다른 자리 링크 {{links}}개가 삭제됩니다. 권한이 있는 사람은 최대 30일 동안 「삭제한 카드」에서 카드를 복원할 수 있습니다.');
+    expect(korean.delete_modal.cards_unknown).toBe('이 항목과 그 아래의 카드가 다른 자리 링크까지 함께 삭제됩니다. 권한이 있는 사람은 최대 30일 동안 「삭제한 카드」에서 카드를 복원할 수 있습니다.');
+    expect(korean.delete_modal.cards_unknown_link).toBe('마지막 링크를 삭제하면 해당 카드가 영구 삭제되어 복원할 수 없습니다.');
     for (const text of Object.values(korean.delete_modal)) {
       expect(text).not.toContain('다른 자리에 없는');
     }
@@ -226,10 +237,10 @@ describe('DeleteConfirmModal wording follows the preview', () => {
     const all = [english, korean, chinese, french, german, japanese, portuguese, russian, spanish];
     for (const language of all) {
       const modalText = language.delete_modal as Record<string, string>;
-      expect(modalText.cards_permanent).toContain('{{total}}');
-      expect(modalText.cards_permanent).not.toContain('{{links}}');
-      expect(modalText.cards_permanent_links).toContain('{{total}}');
-      expect(modalText.cards_permanent_links).toContain('{{links}}');
+      expect(modalText.cards_deleted).toContain('{{total}}');
+      expect(modalText.cards_deleted).not.toContain('{{links}}');
+      expect(modalText.cards_deleted_links).toContain('{{total}}');
+      expect(modalText.cards_deleted_links).toContain('{{links}}');
       expect(modalText).not.toHaveProperty('cards_none');
     }
   });

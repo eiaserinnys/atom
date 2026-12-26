@@ -14,7 +14,7 @@ import {
 import { CARD_TITLE_MAX_CHARS } from "../../shared/card-title.js";
 import { cardNotFound, ConflictError, versionConflictMessage } from "../../services/service-errors.js";
 import { uuidSchema } from "../uuid-schema.js";
-import { DRY_RUN_DESCRIPTION, deletionResultContent } from "./deletion-result.js";
+import { RESTORE_DESCRIPTION, DRY_RUN_DESCRIPTION, deletionResultContent } from "./deletion-result.js";
 
 export function registerCardTools(server: McpServer, agentId: string, caller?: BranchCaller, mutationCaller = caller): void {
   const readDb = () => readDatabase(getDb(), caller);
@@ -94,9 +94,9 @@ export function registerCardTools(server: McpServer, agentId: string, caller?: B
   // delete_card
   server.tool(
     "delete_card",
-    "Delete a card permanently. Every tree node of this card (symlinks included) is removed together with the whole subtree below each of them. A card whose only canonical node is in the deleted range is permanently deleted together with every symlink node of it elsewhere (and the nodes below those symlinks). Another card with two or more canonical nodes does not follow its symlinks elsewhere, and one with only symlink nodes has no canonical node to follow; either one stays as long as one of its nodes remains outside the range. This cannot be undone. To keep a card that sits in the range, move its canonical node out first (move_node). Returns JSON { deleted: true, deleted_card_ids, deleted_node_count, deleted_link_count }: deleted_card_ids lists every card this call deleted permanently (the card itself and the other cards in the range), deleted_node_count the nodes removed, deleted_link_count the symlink nodes removed in other places, outside the subtrees of this card's own nodes (the nodes below such a link are not counted). Pass dry_run: true to see deleted_card_ids and deleted_link_count without deleting anything.",
+    "Delete a card. Every tree node of this card (symlinks included) is removed together with the whole subtree below each of them. A card whose only canonical node is in the deleted range is deleted together with every symlink node of it elsewhere (and the nodes below those symlinks). Another card with two or more canonical nodes does not follow its symlinks elsewhere, and one with only symlink nodes has no canonical node to follow; either one stays as long as one of its nodes remains outside the range. To keep a card that sits in the range, move its canonical node out first (move_node). Returns JSON { deleted: true, deleted_card_ids, deleted_node_count, deleted_link_count }: deleted_card_ids lists every card this call deleted (the card itself and the other cards in the range), deleted_node_count the nodes removed, deleted_link_count the symlink nodes removed in other places, outside the subtrees of this card's own nodes (the nodes below such a link are not counted). Pass dry_run: true to see deleted_card_ids and deleted_link_count without deleting anything. " + RESTORE_DESCRIPTION,
     {
-      card_id: uuidSchema.describe("card_id (card content, shown as card: in compile_subtree output) to delete permanently. Not a node_id; to delete one tree node use delete_node."),
+      card_id: uuidSchema.describe("card_id (card content, shown as card: in compile_subtree output) to delete. Not a node_id; to delete one tree node use delete_node."),
       dry_run: z.boolean().optional().describe(DRY_RUN_DESCRIPTION),
     },
     async ({ card_id, dry_run }) => {

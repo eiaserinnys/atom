@@ -1,3 +1,4 @@
+import { RESTORE_DESCRIPTION } from "./deletion-result.js";
 import type { BranchCaller } from "../../services/access/branch-access.js";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
@@ -70,7 +71,7 @@ const batchChildOrderItemSchema = z.object({
 });
 
 const batchDeleteItemSchema = z.object({
-  card_id: uuidSchema.describe("card_id (card content, shown as card: in compile_subtree output) to delete permanently. Not a node_id."),
+  card_id: uuidSchema.describe("card_id (card content, shown as card: in compile_subtree output) to delete. Not a node_id."),
 });
 
 export function registerBatchTools(server: McpServer, agentId: string, caller?: BranchCaller): void {
@@ -106,7 +107,8 @@ export function registerBatchTools(server: McpServer, agentId: string, caller?: 
       "",
       "Parent placement: for creates, symlinks, moves and child_orders, a parent_node_id that is a symlink node resolves to the canonical node of its card (one of them if there are several, the symlink node itself if there is none), so the new or moved node is placed under that node. The results of creates (temp_id, card_id, node_id), symlinks (node_id) and moves (node_id) do not include the parent, so call get_node to confirm it. child_ordered in the result lists the resolved parent node_id of each child_orders item.",
       "",
-      "deletes: permanently removes the card, every tree node of that card (symlinks included) and the whole subtree below each of those nodes. A card whose only canonical node is in that range is permanently deleted too, together with every symlink node of it elsewhere (and the nodes below those symlinks). Another card with two or more canonical nodes does not follow its symlinks elsewhere, and one with only symlink nodes has no canonical node to follow; either one stays as long as one of its nodes remains outside the range. This cannot be undone. To keep a card from the range, move its canonical node out (moves) in the same batch; deletes run last. A card_id that did not exist when the batch started fails the whole batch with `Card not found: <id>`. A card an earlier item of the same batch already deleted (a card in the range, or the same card_id twice) is skipped without an error and without a second card:deleted event. The result's deleted lists the requested card_ids this batch actually deleted; cascade_deleted_card_ids lists the cards it deleted that were not requested (cards left with no node outside the range).",
+      "deletes: removes the card, every tree node of that card (symlinks included) and the whole subtree below each of those nodes. A card whose only canonical node is in that range is deleted too, together with every symlink node of it elsewhere (and the nodes below those symlinks). Another card with two or more canonical nodes does not follow its symlinks elsewhere, and one with only symlink nodes has no canonical node to follow; either one stays as long as one of its nodes remains outside the range. To keep a card from the range, move its canonical node out (moves) in the same batch; deletes run last. A card_id that did not exist when the batch started fails the whole batch with `Card not found: <id>`. A card an earlier item of the same batch already deleted (a card in the range, or the same card_id twice) is skipped without an error and without a second card:deleted event. The result's deleted lists the requested card_ids this batch actually deleted; cascade_deleted_card_ids lists the cards it deleted that were not requested (cards left with no node outside the range).",
+      RESTORE_DESCRIPTION,
     ].join("\n"),
     {
       creates: z.array(batchCreateItemSchema).optional().describe("Cards to create. Processed first."),
@@ -115,7 +117,7 @@ export function registerBatchTools(server: McpServer, agentId: string, caller?: 
       node_updates: z.array(batchNodeUpdateItemSchema).optional().describe("Tree node property updates (journal_limit). Pre-existing node_id only (no temp_id). Processed after updates, before moves. Duplicate node_id: applied in array order, last entry wins; id appears once per occurrence in result.node_updated. Deduplicate before calling unless intentional."),
       moves: z.array(batchMoveItemSchema).optional().describe("Node relocations. Processed after node_updates. Position with at most one of before/after/to (not new_position, which is deprecated). Omit new_parent_node_id to keep the current parent and only change the position among its siblings."),
       child_orders: z.array(batchChildOrderItemSchema).optional().describe("Set the full child order under a parent; any listed node that sits under another parent is moved under this one. Processed after moves, before deletes."),
-      deletes: z.array(batchDeleteItemSchema).optional().describe("Cards to delete permanently (with all their tree nodes and the subtrees below them; another card whose only canonical node is in that range is deleted too, with its symlinks elsewhere, see cascade_deleted_card_ids in the result; a card with several canonical nodes, or only symlink nodes, stays while a node of it remains outside the range). A card_id that did not exist at the start fails the batch. Processed last."),
+      deletes: z.array(batchDeleteItemSchema).optional().describe("Cards to delete (with all their tree nodes and the subtrees below them; another card whose only canonical node is in that range is deleted too, with its symlinks elsewhere, see cascade_deleted_card_ids in the result; a card with several canonical nodes, or only symlink nodes, stays while a node of it remains outside the range). A card_id that did not exist at the start fails the batch. Processed last."),
     },
     async (args) => {
       const result = await executeBatchOp(agentId, {
