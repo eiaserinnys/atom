@@ -31,8 +31,12 @@ export const systemRoutes: FastifyPluginAsync = async (app) => {
       const db = getDb();
       // DELETE FROM cards cascades to tree_nodes (ON DELETE CASCADE)
       // cards_fts is kept in sync by triggers
-      await db.query('DELETE FROM tree_nodes', []);
-      await db.query('DELETE FROM cards', []);
+      await db.transaction(async tx => {
+        await tx.query('DELETE FROM deleted_nodes');
+        await tx.query('DELETE FROM card_revisions');
+        await tx.query('DELETE FROM tree_nodes');
+        await tx.query('DELETE FROM cards');
+      });
       return reply.code(204).send();
     });
   }

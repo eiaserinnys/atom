@@ -1,3 +1,7 @@
+import { randomUUID } from "node:crypto";
+import { systemRoutes } from "../../src/api/routes/system.js";
+import { createSymlink, deleteNode } from "../../src/services/tree.service.js";
+import { expireRevisions, revisionCutoff } from "../../src/services/history/card-revision-expiry.js";
 import cookie from "@fastify/cookie";
 import bcrypt from "bcryptjs";
 import Fastify from "fastify";
@@ -13,7 +17,7 @@ import { ensurePasswordAdminUser } from "../../src/db/queries/users.js";
 import { withMigration017 } from "./migration-018-fixture.js";
 
 import { updateCardSnapshot } from "../../src/db/queries/cards.js";
-import { createCard, updateCard } from "../../src/services/card.service.js";
+import { createCard, deleteCard, updateCard } from "../../src/services/card.service.js";
 import { requestNodeMove, decideMoveRequest } from "../../src/services/move-request.service.js";
 
 const password = "history-fixture-password";
@@ -143,6 +147,87 @@ describe.each(["postgres", "sqlite"] as const)("card revisions on %s", backend =
       await expect(createCard({ card_type: "knowledge", title: "failed" })).rejects.toThrow();
       expect((await db.query("SELECT * FROM cards")).rows).toEqual(before.rows);
       expect((await db.query("SELECT * FROM tree_nodes")).rows).toHaveLength(1);
+    });
+  });
+
+  test("preserves restore inputs, expires complete groups and wipes both tables", async () => {
+    await withMigration017(backend, async (db, upgrade) => {
+      await upgrade();
+      setDb(db);
+      const admin = await ensurePasswordAdminUser(db);
+      const user = { subject: "user", id: admin.id, accessScope: "all", canWrite: true } as const;
+      const key = await insertAgent(db, { agent_id: "writer", secret_hash: "unused", scope: "write" });
+      const writer = { ...user, subject: "key", id: key.id } as const;
+      const create = (title: string, parent_node_id?: string) => createCard("writer", {
+        title, parent_node_id, card_type: "knowledge", content: title + " text",
+      }, writer);
+      const live = await create("live");
+      const root = await create("root");
+      const child = await create("child", root.node_id);
+      await updateCard("editor", child.card.id, { content: "last text" }, undefined, user);
+      const inside = await createSymlink(live.card.id, root.node_id);
+      const outside = await createSymlink(child.card.id, live.node_id);
+      await db.query("UPDATE tree_nodes SET journal_limit = 7 WHERE id = $1", [child.node_id]);
+      await db.query("INSERT INTO branch_grants (id, node_id, user_id, level) VALUES ($1, $2, $3, 'read')",
+        [randomUUID(), child.node_id, admin.id]);
+      const times = (await db.query(
+        `SELECT CAST(c.card_timestamp AS TEXT) AS card_time, CAST(n.created_at AS TEXT) AS node_time
+         FROM cards c JOIN tree_nodes n ON n.card_id = c.id WHERE n.id = $1`, [child.node_id],
+      )).rows[0];
+      await deleteNode(root.node_id, writer);
+      const deleted = async () => (await db.query(
+        "SELECT *, CAST(card_created_at AS TEXT) AS card_time FROM card_revisions WHERE kind = 'delete' ORDER BY seq",
+      )).rows;
+      const nodes = async () => (await db.query(
+        "SELECT *, CAST(node_created_at AS TEXT) AS node_time FROM deleted_nodes",
+      )).rows;
+      const cards = await deleted();
+      const group = cards[0].deletion_id;
+      expect(cards).toMatchObject([
+        { deletion_id: group, card_id: root.card.id, content: "root text" },
+        { deletion_id: group, card_id: child.card.id, content: "last text", version: 2, actor_key_id: key.id,
+          author_user_id: admin.id, created_by_key_id: key.id, created_by: "writer", updated_by: "editor",
+          card_time: times.card_time, ancestor_ids: JSON.stringify([root.node_id]) },
+      ]);
+      expect(Boolean(cards[1].had_own_grants)).toBe(true);
+      const removed = await nodes();
+      expect(removed.map(n => n.node_id).sort()).toEqual([root.node_id, child.node_id, inside.id, outside.id].sort());
+      expect(removed.every(n => n.deletion_id === group && +new Date(n.deleted_at) === +new Date(cards[0].created_at))).toBe(true);
+      const saved = removed.find(n => n.node_id === child.node_id);
+      expect(saved).toMatchObject({ node_time: times.node_time, journal_limit: 7, parent_node_id: root.node_id });
+      expect(Boolean(saved.had_own_grants)).toBe(true);
+      const single = await createCard({ title: "single", card_type: "knowledge", content: "alone" }, undefined, user);
+      await deleteCard(single.card.id, user);
+      expect((await deleted())[2]).toMatchObject({ card_id: single.card.id, content: "alone", created_by_user_id: admin.id });
+      const link = await createSymlink(live.card.id, null);
+      await deleteNode(link.id);
+      expect(await deleted()).toHaveLength(3);
+      expect(await nodes()).toHaveLength(6);
+      const current = async () => (await db.query("SELECT * FROM cards JOIN tree_nodes ON tree_nodes.card_id = cards.id")).rows;
+      const before = await current();
+      const boundary = new Date(cards[0].created_at);
+      const now = new Date(+boundary + 30 * 86400000);
+      expect(revisionCutoff(now)).toBe(boundary.toISOString());
+      const old = new Date(+boundary - 1).toISOString();
+      await db.query("UPDATE deleted_nodes SET deleted_at = $1 WHERE node_id = $2", [old, link.id]);
+      await db.query("UPDATE card_revisions SET created_at = $1 WHERE kind = 'edit'", [old]);
+      await expireRevisions(db, now);
+      expect(await deleted()).toHaveLength(3);
+      expect(await nodes()).toHaveLength(5);
+      expect((await db.query("SELECT id FROM card_revisions WHERE kind = 'edit'")).rows).toEqual([]);
+      await expireRevisions(db, new Date(+now + 1));
+      expect((await deleted()).filter(r => r.deletion_id === group)).toEqual([]);
+      expect((await nodes()).filter(n => n.deletion_id === group)).toEqual([]);
+      expect(await current()).toEqual(before);
+      const app = Fastify();
+      app.register(systemRoutes);
+      try {
+        expect((await app.inject({ method: "DELETE", url: "/test/reset" })).statusCode).toBe(204);
+        expect(await nodes()).toEqual([]);
+        expect((await db.query("SELECT * FROM card_revisions")).rows).toEqual([]);
+      } finally {
+        await app.close();
+      }
     });
   });
 });

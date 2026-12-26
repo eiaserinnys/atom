@@ -17,6 +17,7 @@ async function ancestors(db: Queryable, parent: string | null): Promise<string> 
 type Change =
   | { kind: "create"; cardId: string }
   | { kind: "edit"; cardId: string; expectedVersion?: number }
+  | { kind: "delete"; cardId: string; deletionId: string; time: string }
   | { kind: "move"; nodeId: string; parent: string | null };
 
 // The caller holds the tree lock throughout the transaction. Record edits and
@@ -31,21 +32,47 @@ export async function recordRevision(db: Queryable, change: Change, caller?: Bra
   if (!home || (move && change.parent === home.parent_node_id)) return;
   if (change.kind === "edit" && change.expectedVersion !== undefined && change.expectedVersion !== home.version) return;
 
-  const fields = change.kind === "edit"
+  const deleting = change.kind === "delete";
+  const fields = deleting || change.kind === "edit"
     ? ', card_type, title, content, "references", tags, content_timestamp, source_type, source_ref'
     : "";
+  const metadata = deleting ? ", created_by_user_id, created_by_key_id, created_by, updated_by" : "";
   await db.query(
     `INSERT INTO card_revisions
        (id, card_id, version, kind, author_user_id, author_key_id, actor_user_id, actor_key_id,
-        home_node_id, ancestor_ids, new_ancestor_ids, written_at, created_at${fields})
+        home_node_id, ancestor_ids, new_ancestor_ids, written_at, created_at, deletion_id, had_own_grants${fields}${metadata}${deleting ? ", card_created_at" : ""})
      SELECT $1, id, version, $2,
         CASE WHEN version = 1 THEN created_by_user_id ELSE updated_by_user_id END,
         CASE WHEN version = 1 THEN created_by_key_id ELSE updated_by_key_id END,
-        $3, $4, $5, $6, $7, updated_at, $8${fields}
-     FROM cards WHERE id = $9`,
+        $3, $4, $5, $6, $7, updated_at, $8, $9, EXISTS (SELECT 1 FROM branch_grants WHERE node_id = $10)
+        ${fields}${metadata}${deleting ? ", card_timestamp" : ""}
+     FROM cards WHERE id = $11`,
     [randomUUID(), change.kind, caller?.subject === "user" ? caller.id : null,
       caller?.subject === "key" ? caller.id : null, home.node_id,
       await ancestors(db, home.parent_node_id), move ? await ancestors(db, change.parent) : null,
-      new Date().toISOString(), home.id],
+      deleting ? change.time : new Date().toISOString(), deleting ? change.deletionId : null, home.node_id, home.id],
   );
+}
+
+export async function recordDeletion(
+  db: Queryable,
+  plan: { nodeIds: string[]; deletedCards: { cardId: string }[] },
+  caller?: BranchCaller,
+) {
+  const deletionId = randomUUID();
+  const time = new Date().toISOString();
+  for (let start = 0; start < plan.nodeIds.length; start += 500) {
+    const ids = plan.nodeIds.slice(start, start + 500);
+    await db.query(
+      `INSERT INTO deleted_nodes (deletion_id, deleted_at, node_id, card_id, parent_node_id,
+         position, is_symlink, node_created_at, journal_limit, had_own_grants)
+       SELECT $1, $2, n.id, n.card_id, n.parent_node_id, n.position, n.is_symlink, n.created_at,
+         n.journal_limit, EXISTS (SELECT 1 FROM branch_grants g WHERE g.node_id = n.id)
+       FROM tree_nodes n WHERE n.id IN (${ids.map((_, i) => "$" + (i + 3)).join(", ")})`,
+      [deletionId, time, ...ids],
+    );
+  }
+  for (const { cardId } of plan.deletedCards) {
+    await recordRevision(db, { kind: "delete", cardId, deletionId, time }, caller);
+  }
 }

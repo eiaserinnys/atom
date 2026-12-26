@@ -1,3 +1,4 @@
+import { recordDeletion } from "./history/card-revisions.js";
 import { lockTreeStructure } from "../db/queries/tree-lock.js";
 import { closeMoveRequestsForDeletedNodes } from "../db/queries/move-requests.js";
 import { branchAccessSql, type BranchCaller } from "./access/branch-access.js";
@@ -314,6 +315,7 @@ export async function deleteTreeAndOrphanCards(
   if (!plan) return notDeleted(null);
   await requireBranchWrite(db, caller, plan.nodeIds);
 
+  await recordDeletion(db, plan, caller);
   const removedNodes = await deleteNodesById(db, plan.deleteRootNodeIds);
   const requestedCardId = "cardId" in target ? target.cardId : null;
   if (requestedCardId !== null) {
