@@ -32,3 +32,14 @@ export function deserializeBoolean(val: unknown): boolean {
   if (typeof val === "boolean") return val;
   return val === 1 || val === true;
 }
+
+/**
+ * SQLite's datetime('now') returns UTC without a zone, which JavaScript parses
+ * as local time. Mark that form as UTC; PostgreSQL returns Date objects, which
+ * pass through with every other value.
+ */
+export function deserializeTimestamp<T>(val: T): T | string {
+  return typeof val === "string" && /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(val)
+    ? `${val.replace(" ", "T")}Z`
+    : val;
+}

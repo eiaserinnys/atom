@@ -1,7 +1,7 @@
 import { cardActorIds, type CardActor } from "../../services/access/branch-access.js";
 import type { Card, CreateCardInput, UpdateCardInput } from "../../shared/types.js";
 import type { Queryable } from "../queryable.js";
-import { serializeArray, deserializeArray } from "../utils.js";
+import { serializeArray, deserializeArray, deserializeTimestamp } from "../utils.js";
 
 export const CARD_COLUMNS = [
   "id", "card_type", "title", "content", "\"references\"", "tags", "card_timestamp",
@@ -19,13 +19,13 @@ export function rowToCard(row: Record<string, unknown>): Card {
     content: (row["content"] as string | null) ?? null,
     references: deserializeArray(row["references"]),
     tags: deserializeArray(row["tags"]),
-    card_timestamp: row["card_timestamp"] as Card["card_timestamp"],
-    content_timestamp: (row["content_timestamp"] as string | null) ?? null,
+    card_timestamp: deserializeTimestamp(row["card_timestamp"] as Card["card_timestamp"]),
+    content_timestamp: deserializeTimestamp((row["content_timestamp"] as string | null) ?? null),
     source_type: (row["source_type"] as string | null) ?? null,
     source_ref: (row["source_ref"] as string | null) ?? null,
     source_snapshot: (row["source_snapshot"] as string | null) ?? null,
     version: row["version"] as number,
-    updated_at: row["updated_at"] as string,
+    updated_at: deserializeTimestamp(row["updated_at"] as string),
     created_by: (row["created_by"] as string | null) ?? null,
     updated_by: (row["updated_by"] as string | null) ?? null,
   };
