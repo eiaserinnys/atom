@@ -1,3 +1,4 @@
+import { EraseVersions } from './EraseVersions';
 import { useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
@@ -29,7 +30,7 @@ function Changes({ data }: { data: Comparison }) {
   ));
 }
 
-export function Versions({ id, current, busy }: { id: string; current: number; busy: boolean }) {
+export function Versions({ id, title, current, busy }: { id: string; title?: string; current: number; busy: boolean }) {
   const { t } = useTranslation();
   const client = useQueryClient();
   const [left, setLeft] = useState<number>();
@@ -97,6 +98,7 @@ export function Versions({ id, current, busy }: { id: string; current: number; b
         {data?.items.map(row => <li key={row.id} className="py-2 space-y-1">
           <div className="font-medium">{row.restored
             ? t(row.reverted_to_version ? 'versions.restored' : 'versions.earlier', { version: row.reverted_to_version })
+            : ['delete', 'restore', 'erase'].includes(row.kind) ? t('deleted.' + row.kind)
             : t('versions.' + row.kind, { version: row.kind === 'edit' ? row.version + 1 : row.version })}</div>
           <div className="text-muted-foreground">{writer(row)} · <time dateTime={row.created_at}>
             {new Date(row.created_at).toLocaleString()}</time></div>
@@ -109,6 +111,8 @@ export function Versions({ id, current, busy }: { id: string; current: number; b
             onClick={() => change.mutate(row.id)}>{t('versions.back')}</button>}
         </li>)}
       </ol>
+      {data?.canErase && title && <EraseVersions id={id} title={title} disabled={disabled}
+        onErased={() => { setLeft(undefined); toggle.current?.focus(); }} />}
     </div>}
   </section>;
 }

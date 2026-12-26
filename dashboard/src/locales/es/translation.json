@@ -1,4 +1,24 @@
 {
+  "deleted": {
+    "title": "Tarjetas eliminadas",
+    "find": "Buscar por título",
+    "empty": "No se encontraron tarjetas eliminadas.",
+    "hint": "Puedes restaurar una tarjeta a la vez durante un máximo de 30 días. Los enlaces y las tarjetas secundarias siguen eliminados.",
+    "bring": "Restaurar",
+    "choose": "Elegir ubicación",
+    "root": "Nivel superior",
+    "missing": "Falta la tarjeta principal. Elige otra ubicación.",
+    "warning": "Se eliminó una regla de acceso. Al restaurar aquí, otras personas podrían ver la tarjeta y sus versiones anteriores.",
+    "eraseButton": "Borrar versiones",
+    "eraseGone": "¿Borrar para siempre las versiones guardadas de «{{title}}»? No podrás restaurar la tarjeta.",
+    "eraseLive": "¿Borrar para siempre las versiones guardadas de «{{title}}»? Se conserva el texto actual.",
+    "delete": "Eliminada",
+    "restore": "Tarjeta restaurada",
+    "erase": "Versiones borradas",
+    "prev": "Anterior",
+    "next": "Siguiente",
+    "error": "No se pudo completar la solicitud."
+  },
   "history": {
     "person_or_key": "Persona o clave",
     "all_people_and_keys": "Todas las personas y claves",

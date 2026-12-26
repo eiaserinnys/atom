@@ -1,4 +1,24 @@
 {
+  "deleted": {
+    "title": "Cartões excluídos",
+    "find": "Buscar por título",
+    "empty": "Nenhum cartão excluído encontrado.",
+    "hint": "Restaure um cartão por vez em até 30 dias. Links e cartões filhos continuam excluídos.",
+    "bring": "Restaurar",
+    "choose": "Escolher local",
+    "root": "Nível superior",
+    "missing": "O cartão pai não existe mais. Escolha outro local.",
+    "warning": "Uma regra de acesso foi removida. Restaurar aqui pode dar a outras pessoas acesso ao cartão e às versões anteriores.",
+    "eraseButton": "Apagar versões",
+    "eraseGone": "Apagar para sempre todas as versões salvas de “{{title}}”? Não será possível restaurar o cartão.",
+    "eraseLive": "Apagar para sempre todas as versões salvas de “{{title}}”? O texto atual será mantido.",
+    "delete": "Excluído",
+    "restore": "Cartão restaurado",
+    "erase": "Versões apagadas",
+    "prev": "Anterior",
+    "next": "Próximo",
+    "error": "Não foi possível concluir a solicitação."
+  },
   "history": {
     "person_or_key": "Pessoa ou chave",
     "all_people_and_keys": "Todas as pessoas e chaves",

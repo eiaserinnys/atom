@@ -10,7 +10,7 @@ import { fetchFullStructureTree } from '../../api/treeQueries';
 import { structureTreeQueryKey } from '../../query/queryKeys';
 
 interface MoveCardModalProps {
-  nodeToMove: TreeNodeData;
+  nodeToMove?: TreeNodeData;
   onConfirm: (targetParentNodeId: string) => void;
   onClose: () => void;
   isLoading?: boolean;
@@ -88,7 +88,7 @@ export function MoveCardModal({ nodeToMove, onConfirm, onClose, isLoading = fals
 
   // nodeToMove와 모든 하위 노드는 이동 대상으로 선택 불가
   const excludeIds = new Set<string>();
-  collectDescendantIds(nodeToMove, excludeIds);
+  if (nodeToMove) collectDescendantIds(nodeToMove, excludeIds);
 
   const structureRoots = roots ?? [];
 
@@ -109,15 +109,17 @@ export function MoveCardModal({ nodeToMove, onConfirm, onClose, isLoading = fals
         aria-labelledby={titleId}
         className="bg-card border border-border rounded-none shadow-card w-full max-w-sm mx-4 p-6 flex flex-col gap-4 max-h-[70vh]"
       >
-        <h2 id={titleId} className="text-base font-semibold text-foreground">{requestMove ? t('move_requests.ask') : t('move_modal.title')}</h2>
+        <h2 id={titleId} className="text-base font-semibold text-foreground">{!nodeToMove ? t('deleted.choose') : requestMove ? t('move_requests.ask') : t('move_modal.title')}</h2>
 
-        <p className="text-[13px] text-muted-foreground">{requestMove ? t('move_requests.choose') : t('move_modal.select_hint')}</p>
+        <p className="text-[13px] text-muted-foreground">{!nodeToMove ? t('deleted.missing') : requestMove ? t('move_requests.choose') : t('move_modal.select_hint')}</p>
 
         <div className="flex-1 overflow-y-auto border border-border rounded-none px-1 py-1 min-h-[120px] flex flex-col">
+          {!nodeToMove && <button className={'text-left px-2 py-1 text-sm hover:bg-muted' + (selectedId === 'root' ? ' bg-brand/10 text-brand' : '')}
+            onClick={() => setSelectedId('root')}>{t('deleted.root')}</button>}
           {treeLoading && (
             <PanelState><Spinner label={t('common.loading')} /></PanelState>
           )}
-          {!treeLoading && structureRoots.length === 0 && (
+          {nodeToMove && !treeLoading && structureRoots.length === 0 && (
             <div className="p-3 text-sm text-muted-foreground">{t('move_modal.empty')}</div>
           )}
           {structureRoots.map(root => (
@@ -147,7 +149,7 @@ export function MoveCardModal({ nodeToMove, onConfirm, onClose, isLoading = fals
             disabled={!selectedId || isLoading}
             className="px-3 py-1.5 text-sm bg-primary hover:opacity-90 text-primary-foreground rounded-none transition-colors disabled:opacity-40 disabled:cursor-not-allowed inline-flex items-center gap-1.5"
           >
-            {isLoading && <Spinner size="sm" />}{requestMove ? t('move_requests.send') : t('move_modal.confirm_btn')}
+            {isLoading && <Spinner size="sm" />}{!nodeToMove ? t('deleted.bring') : requestMove ? t('move_requests.send') : t('move_modal.confirm_btn')}
           </button>
         </div>
       </div>

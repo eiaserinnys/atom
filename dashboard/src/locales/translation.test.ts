@@ -16,6 +16,13 @@ function leaves(value: unknown, prefix = ''): Record<string, string> {
 }
 
 describe('translations', () => {
+  for (const [lang, dictionary] of Object.entries({ ko, ja, zh, de, es, fr, pt, ru })) {
+    it(lang + ' has every deleted card message', () => {
+      expect(Object.keys(dictionary.deleted).sort()).toEqual(Object.keys(en.deleted).sort())
+      expect(dictionary.deleted.eraseGone).toContain('{{title}}')
+      expect(dictionary.deleted.eraseLive).toContain('{{title}}')
+    })
+  }
   const source = leaves(en)
   for (const [language, dictionary] of Object.entries({ ko, ja, zh })) {
     it(`${language} contains every English key with matching placeholders`, () => {
