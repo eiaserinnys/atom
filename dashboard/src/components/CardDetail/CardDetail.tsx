@@ -1,3 +1,4 @@
+import { Versions } from "./Versions";
 import { JevVerdict } from './JevVerdict';
 import type { MotionNode } from '../SearchMotionView/types';
 import { useCallback, useState } from 'react';
@@ -256,6 +257,8 @@ export function CardDetail({ nodeId, verdict }: CardDetailProps) {
               onSaveContent={() => { clearSaveError('content'); void saveContent(card.id, contentDraft); }}
               onCancelContent={() => { clearSaveError('content'); updateDraft(current => ({ ...current, editingContent: false, editBaseVersion: current.editingTitle ? current.editBaseVersion : null, versionConflict: current.editingTitle && current.versionConflict })); }}
             />
+            {node.access_level !== "read" && <Versions key={card.id + ":" + card.version} id={card.id} current={card.version}
+              busy={saving || editingTitle || editingContent} />}
             <CardMetadata
               card={card}
               node={node}

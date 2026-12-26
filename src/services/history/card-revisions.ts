@@ -20,7 +20,7 @@ async function ancestors(db: Queryable, parent: string | null, home: string): Pr
 
 type Change =
   | { kind: "create"; cardId: string }
-  | { kind: "edit"; cardId: string; expectedVersion?: number }
+  | { kind: "edit"; cardId: string; expectedVersion?: number; revertedToVersion?: number }
   | { kind: "delete"; cardId: string; deletionId: string; time: string }
   | { kind: "move"; nodeId: string; parent: string | null };
 
@@ -44,17 +44,18 @@ export async function recordRevision(db: Queryable, change: Change, caller?: Bra
   await db.query(
     `INSERT INTO card_revisions
        (id, card_id, version, kind, author_user_id, author_key_id, actor_user_id, actor_key_id,
-        home_node_id, ancestor_ids, new_ancestor_ids, written_at, created_at, deletion_id, had_own_grants${fields}${metadata}${deleting ? ", card_created_at" : ""})
+        home_node_id, ancestor_ids, new_ancestor_ids, written_at, created_at, deletion_id, reverted_to_version, had_own_grants${fields}${metadata}${deleting ? ", card_created_at" : ""})
      SELECT $1, id, version, $2,
         CASE WHEN version = 1 THEN created_by_user_id ELSE updated_by_user_id END,
         CASE WHEN version = 1 THEN created_by_key_id ELSE updated_by_key_id END,
-        $3, $4, $5, $6, $7, updated_at, $8, $9, EXISTS (SELECT 1 FROM branch_grants WHERE node_id = $10)
+        $3, $4, $5, $6, $7, updated_at, $8, $9, $10, EXISTS (SELECT 1 FROM branch_grants WHERE node_id = $11)
         ${fields}${metadata}${deleting ? ", card_timestamp" : ""}
-     FROM cards WHERE id = $11`,
+     FROM cards WHERE id = $12`,
     [randomUUID(), change.kind, caller?.subject === "user" ? caller.id : null,
       caller?.subject === "key" ? caller.id : null, home.node_id,
       await ancestors(db, home.parent_node_id, home.node_id), move ? await ancestors(db, change.parent, home.node_id) : null,
-      deleting ? change.time : new Date().toISOString(), deleting ? change.deletionId : null, home.node_id, home.id],
+      deleting ? change.time : new Date().toISOString(), deleting ? change.deletionId : null,
+      change.kind === "edit" ? change.revertedToVersion ?? null : null, home.node_id, home.id],
   );
 }
 

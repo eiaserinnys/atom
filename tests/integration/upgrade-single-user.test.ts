@@ -1,3 +1,4 @@
+import { cardRoutes } from "../../src/api/routes/cards.js";
 import cookie from "@fastify/cookie";
 import bcrypt from "bcryptjs";
 import Fastify from "fastify";
@@ -125,6 +126,15 @@ describe.each(["postgres", "sqlite"] as const)("single-user upgrade on %s", (bac
 
       const before = await observe();
       await upgrade();
+      const versionsApp = Fastify();
+      await versionsApp.register(cardRoutes);
+      try {
+        const url = "/api/cards/" + card + "/versions";
+        const result = await versionsApp.inject({ url, headers: { "x-api-key": writeKey } });
+        expect(result.statusCode).toBe(200);
+        expect(result.json()).toMatchObject({ items: [], hidden: false });
+        expect((await versionsApp.inject({ url, headers: { "x-api-key": readKey } })).statusCode).toBe(403);
+      } finally { await versionsApp.close(); }
       expect(await observe()).toEqual(before);
       if (connected) expect(orch.status.calls).toBe(2);
     });

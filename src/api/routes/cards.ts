@@ -1,3 +1,4 @@
+import { registerVersions } from "./card-versions.js";
 import { getDb } from "../../db/client.js";
 import { readDatabase } from "../../services/access/read-database.js";
 import type { FastifyInstance } from "fastify";
@@ -14,6 +15,7 @@ import { parseCreateCardBody, validateExpectedVersion } from "./card-body.js";
 
 export async function cardRoutes(app: FastifyInstance): Promise<void> {
   registerServiceErrors(app);
+  registerVersions(app);
 
   // GET /cards/:id
   app.get<{ Params: { id: string } }>("/cards/:id", async (req, reply) => {
