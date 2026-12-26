@@ -1,3 +1,4 @@
+import { listMoveRequests } from "../../src/services/move-request.service.js";
 import { jest } from "@jest/globals";
 import { createHistoryQueue } from "../../src/services/history/writer.js";
 import Fastify from "fastify";
@@ -65,6 +66,12 @@ describe.each(["postgres", "sqlite"] as const)("owner-bound keys on %s", backend
           await request(keys, admin, 404, { ...input, owner_user_id: randomUUID() });
           const key = JSON.parse(await request(keys, admin, 201, input));
           const auth = { "x-api-key": key.secret };
+          const wholeTree = { subject: "user", id: owner.id, accessScope: "all", canWrite: true } as const;
+          expect((await listMoveRequests(wholeTree)).enabled).toBe(false);
+          const ordinary = JSON.parse(await request(keys, admin, 201, {
+            agent_id: "branch-reader", name: "Branch reader", scope: "read", access_scope: "branches",
+          }));
+          expect((await listMoveRequests(wholeTree)).enabled).toBe(true);
           const readOnly = JSON.parse(await request(keys, admin, 201, { ...input, agent_id: "reader", scope: "read" }));
           await request(keys + "/" + key.id, admin, 400, { access_scope: "all" }, "PATCH");
           expect(await request(keys, admin)).not.toContain(key.secret);
@@ -163,6 +170,16 @@ describe.each(["postgres", "sqlite"] as const)("owner-bound keys on %s", backend
           expect((await mcp()).tools.map((tool: { name: string }) => tool.name)).toContain("create_card");
           const path = "/api/config/agents/" + key.id;
           expect(await request("/api/config/agents", person)).toContain(owner.email);
+          await request(path + "/reissue", person, 403, {});
+          await request("/api/tree", auth);
+          await request(path, person, 200, { is_active: false }, "PATCH");
+          await request(path, person, 200, { is_active: true }, "PATCH");
+          const rotated = JSON.parse(await request(keys + "/" + key.id + "/reissue", admin, 200, {}));
+          await request("/api/tree", auth, 401);
+          auth["x-api-key"] = rotated.secret;
+          await request("/api/tree", auth);
+          const manual = JSON.parse(await request("/api/config/agents/" + ordinary.id + "/reissue", person, 200, {}));
+          await request("/api/tree", { "x-api-key": manual.secret });
           await db.query("UPDATE users SET is_active=FALSE WHERE id=$1", [owner.id]);
           await request("/api/tree", auth, 401);
           await request(keys, admin, 409, { ...input, agent_id: "disabled" });

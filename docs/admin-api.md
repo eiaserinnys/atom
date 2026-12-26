@@ -44,6 +44,8 @@ Roles are `admin`, `editor`, and `viewer`. Agent key scopes are `read` and `writ
 
 An owner-bound key is a server-side credential for search, saving reusable knowledge and fetching personal skills. Never pass it to agent processes or shared instruction loaders. Store the secret when issued. Each request uses the active owner's current permissions, including groups and everyone. A viewer or read-only key cannot write. Browser and Admin operations are unavailable even for an Admin's key. Missing or inactive owners invalidate the key.
 
+Only the admin API can reissue an owner-bound key. Use `POST /api/admin/v1/keys/:id/reissue`. The dashboard rejects reissue requests with 403 and leaves the existing secret unchanged.
+
 The owner is fixed. Omit access_scope and grants for these keys. Leave them out of permission sync: omission keeps them unchanged and naming one rejects the entire preview or apply. Signed-in Admins can turn them off or permanently delete them on the keys page.
 
 Responses use 400 for invalid input, 401 for refused credentials, 403 for manually managed or protected accounts and keys, 404 for missing targets where applicable, and 409 for conflicts. Identity and email conflicts include an `account` object with `id` and `email`.
@@ -52,7 +54,7 @@ Responses use 400 for invalid input, 401 for refused credentials, 403 for manual
 
 Atom creates people with a confirmed OIDC identity. Supply the provider's exact issuer and stable subject. Direct sign-in uses that identity even if the provider's email changes. Submitting an already linked identity returns 409 and identifies the existing account. A matching unlinked email also returns 409 unless you send `take_over: true`. Taking over links the existing account and gives the API control of subsequent settings changes while preserving its current settings. The password administrator cannot be taken over or edited. Atom refuses changes that would remove the last active Admin.
 
-People and agent keys created here have `api_managed: true`. The API can update or turn off an account or agent key only while it is API-managed. An Admin can edit settings in Atom, which returns those settings to manual control.
+People and agent keys created here have `api_managed: true`. The API can update or turn off an account or agent key only while it is API-managed. Editing settings in Atom returns ordinary keys and accounts to manual control. Owner-bound keys stay API-managed when an Admin changes their status or read/write scope.
 
 Groups have no separate API or manual ownership. The API can rename groups created by hand, change their members, and delete them unless they have a manual grant.
 

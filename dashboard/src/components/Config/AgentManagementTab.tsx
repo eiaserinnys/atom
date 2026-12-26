@@ -238,9 +238,11 @@ export function AgentManagementTab({ currentUserRole, permissionsPage = false, o
                       <option value="read">{t('agents.scope_read')}</option>
                       <option value="write">{t('agents.scope_write')}</option>
                     </select>
-                    <ConfigActionButton tone="secondary" onClick={() => handleReissue(agent.id)}>
-                      {t('agents.reissue')}
-                    </ConfigActionButton>
+                    {!agent.owner_user_id && (
+                      <ConfigActionButton tone="secondary" onClick={() => handleReissue(agent.id)}>
+                        {t('agents.reissue')}
+                      </ConfigActionButton>
+                    )}
                     <ConfigActionButton
                       tone="secondary"
                       onClick={() => { void handleUpdate(agent.id, { is_active: !agent.is_active }); }}

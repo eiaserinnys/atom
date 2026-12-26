@@ -254,7 +254,11 @@ export const configRoutes: FastifyPluginAsync = async (app) => {
       const secretHash = await bcrypt.hash(plainSecret, 10);
       const agent = await permissionMutation(getDb(), "reissue_key", req.mutationCaller,
         tx => updateAgentSecret(tx, id, secretHash), () => ({ id, credential_rotated: true }));
-      if (!agent) return reply.code(404).send({ error: 'Agent not found' });
+      if (!agent) {
+        const owned = await getDb().query("SELECT id FROM agents WHERE id = $1 AND owner_user_id IS NOT NULL", [id]);
+        if (owned.rows.length) return reply.code(403).send({ error: 'Use the admin API to reissue an owner-bound key' });
+        return reply.code(404).send({ error: 'Agent not found' });
+      }
       agentKeyVerifier.clear();
 
       return reply.send({

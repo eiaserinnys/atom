@@ -167,7 +167,7 @@ export async function listMoveRequests(caller: BranchCaller) {
   const db = getDb();
   const { rows } = await db.query(
     `SELECT 1 FROM users WHERE access_scope = 'branches'
-     UNION ALL SELECT 1 FROM agents WHERE access_scope = 'branches' LIMIT 1`,
+     UNION ALL SELECT 1 FROM agents WHERE owner_user_id IS NULL AND access_scope = 'branches' LIMIT 1`,
   );
   const visibleDb = readDatabase(db, caller);
   const requests = [];
