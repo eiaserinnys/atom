@@ -92,14 +92,15 @@ function AppInner() {
   return <SystemProvider><div className="h-dvh flex flex-col bg-background text-foreground overflow-hidden">
     <RestartBanner /><ReconnectOverlay />
     <header className="index-header">
-      <div className="index-brand" style={{ width: isMobile ? undefined : widths?.leftPx ?? '25%' }}>atom</div>
-      {!isMobile ? <div className="index-search" data-header-search><SearchBar currentNodeId={actualNodeId} onSelectNode={showMoveRequests ? openCardFromMoveRequests : handleSelectNode} onSubmitJevSearch={visualSearch ? submitSearch : undefined} initialQuery={visualSearch ? undefined : request?.query} /></div> : <div className="flex-1" />}
-      <div className="index-actions" style={{ width: isMobile ? undefined : widths?.rightPx ?? '30%' }}>
+      <div className="index-brand gap-2" style={{ width: isMobile ? undefined : widths?.leftPx ?? '25%' }}>atom
         {(auth.role === 'editor' || auth.role === 'admin') && <button
-          className="index-action w-8 h-8 !p-0 shrink-0" title={t('deleted.title')} aria-label={t('deleted.title')}
+          className="index-action w-8 h-8 !p-0 ml-auto text-muted-foreground hover:text-foreground transition-colors shrink-0" title={t('deleted.title')} aria-label={t('deleted.title')}
           aria-pressed={showDeleted} onClick={() => { setShowMoveRequests(false); setShowDeleted(open => !open); }}>
           <Trash2 className="w-4 h-4" strokeWidth={1.75} />
         </button>}
+      </div>
+      {!isMobile ? <div className="index-search" data-header-search><SearchBar currentNodeId={actualNodeId} onSelectNode={showMoveRequests ? openCardFromMoveRequests : handleSelectNode} onSubmitJevSearch={visualSearch ? submitSearch : undefined} initialQuery={visualSearch ? undefined : request?.query} /></div> : <div className="flex-1" />}
+      <div className="index-actions" style={{ width: isMobile ? undefined : widths?.rightPx ?? '30%' }}>
         {!isMobile && showConfigButton && <button className="index-action w-8 h-8 !p-0 text-muted-foreground hover:text-foreground transition-colors shrink-0" onClick={() => setIsConfigOpen(true)} aria-label={t('app.settings')}>
           <Settings className="w-4 h-4" strokeWidth={1.75} />
         </button>}
