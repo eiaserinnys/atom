@@ -1,3 +1,4 @@
+import { FreshnessBadge } from '../FreshnessBadge';
 import { useState, useRef, useEffect, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
 import { FileText, Folder, Search, SlidersHorizontal } from 'lucide-react';
@@ -255,6 +256,7 @@ export function SearchBar({ onSelectNode, currentNodeId, onSubmitJevSearch, init
                       <div className="text-sm text-foreground font-medium overflow-hidden text-ellipsis whitespace-nowrap">
                         {r.title}
                       </div>
+                      {r.may_be_out_of_date && <FreshnessBadge />}
                       {breadcrumb && (
                         <div className="text-[13px] text-brand mt-0.5 overflow-hidden text-ellipsis whitespace-nowrap">
                           {breadcrumb}

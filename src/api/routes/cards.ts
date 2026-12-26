@@ -5,7 +5,7 @@ import type { FastifyInstance } from "fastify";
 import {
   createCard,
   getCard,
-  updateCard,
+  updateCard, checkCard,
   deleteCard,
   getBacklinks,
 } from "../../services/card.service.js";
@@ -30,11 +30,15 @@ export async function cardRoutes(app: FastifyInstance): Promise<void> {
     return reply.code(201).send({ ...card, node_id });
   });
 
+  app.post<{ Params: { id: string } }>("/cards/:id/check", async req =>
+    checkCard(req.params.id, req.body, req.mutationCaller));
+
   // PUT /cards/:id
   app.put<{ Params: { id: string } }>("/cards/:id", async (req, reply) => {
     const body = req.body as Record<string, unknown>;
     validateExpectedVersion(body["expected_version"]);
     const updated = await updateCard(null, req.params.id, {
+      edit_reason: body.edit_reason as string | undefined,
       title: body["title"] as string | undefined,
       content: body["content"] as string | null | undefined,
       tags: body["tags"] as string[] | undefined,

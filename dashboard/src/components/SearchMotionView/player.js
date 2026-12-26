@@ -1245,8 +1245,8 @@ export function createMotionPlayer(root, callbacks, samples = null) {
   function renderResultTray() {
     const activeCard = selectedRef && model.nodes.get(selectedRef)?.cardId;
     const results = [...model.nodes.values()].filter(n => n.selected && !n.referenceTarget).sort((a, b) => a.rank - b.rank);
-    const d = { results: results.map(n => ({ card_id: n.cardId, node_id: n.nodeId, title: n.title, score: n.score ?? 0 })) };
-    const fingerprint = JSON.stringify([activeCard, d.results.map(r => [r.card_id, r.score])]);
+    const d = { results: results.map(n => ({ card_id: n.cardId, node_id: n.nodeId, title: n.title, may_be_out_of_date: n.may_be_out_of_date, score: n.score ?? 0 })) };
+    const fingerprint = JSON.stringify([activeCard, d.results.map(r => [r.card_id, r.score, r.may_be_out_of_date])]);
     if ($('tray').dataset.projection === fingerprint) return;
     $('tray').dataset.projection = fingerprint;
     const tray = $("tray"); tray.replaceChildren();
@@ -1305,8 +1305,15 @@ export function createMotionPlayer(root, callbacks, samples = null) {
       sub.className = "rchip-sub";
       sub.textContent = subText;
 
-      b.append(head, title, sub);
-      b.setAttribute("aria-label", tr('visual_search.result_label', { rank: i + 1, title: r.title, kind: kindLabel, hop: hopLabel, score: r.score.toFixed(2) }));
+      if (r.may_be_out_of_date) {
+        const badge = document.createElement("span");
+        badge.textContent = tr('card.stale');
+        badge.className = "shrink-0 self-start bg-muted border border-border px-1.5 py-px text-[13px]";
+        b.append(head, title, badge, sub);
+      } else {
+        b.append(head, title, sub);
+      }
+      b.setAttribute("aria-label", tr('visual_search.result_label', { rank: i + 1, title: r.title, kind: kindLabel, hop: hopLabel, score: r.score.toFixed(2) }) + (r.may_be_out_of_date ? ', ' + tr('card.stale') : ''));
       listen(b, "click", (e) => {
         if (dockDragMoved) { e.preventDefault(); return; }
         syncDockActive(i, true);

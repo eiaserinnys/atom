@@ -1,3 +1,4 @@
+import { useRef } from 'react';
 import type { KeyboardEvent } from 'react';
 import type { TFunction } from 'i18next';
 import Markdown from 'react-markdown';
@@ -18,13 +19,13 @@ interface CardEditableFieldsProps {
   titleDraft: string;
   setTitleDraft: (draft: string) => void;
   onStartTitleEdit: () => void;
-  onSaveTitle: () => void;
+  onSaveTitle: (reason?: string) => void;
   onCancelTitle: () => void;
   editingContent: boolean;
   contentDraft: string;
   setContentDraft: (draft: string) => void;
   onStartContentEdit: () => void;
-  onSaveContent: () => void;
+  onSaveContent: (reason?: string) => void;
   onCancelContent: () => void;
 }
 
@@ -55,6 +56,11 @@ export function CardEditableFields({
   onSaveContent,
   onCancelContent,
 }: CardEditableFieldsProps) {
+  const titleReason = useRef<HTMLInputElement>(null);
+  const contentReason = useRef<HTMLTextAreaElement>(null);
+  const reasonProps = { maxLength: 500, disabled: saving,
+    "aria-label": t("card.reason"), placeholder: t("card.reason"),
+    className: "w-full mt-1.5 px-2 py-1.5 border border-border bg-input text-foreground text-base focus:outline-none focus:border-brand" };
   return (
     <>
       <div className="flex flex-col gap-1.5">
@@ -65,15 +71,16 @@ export function CardEditableFields({
               value={titleDraft}
               onChange={(e) => setTitleDraft(e.target.value)}
               onKeyDown={(e) => {
-                if (e.key === 'Enter') onSaveTitle();
+                if (e.key === 'Enter') onSaveTitle(titleReason.current?.value || undefined);
                 if (e.key === 'Escape') onCancelTitle();
               }}
               autoFocus
             />
+            <input ref={titleReason} {...reasonProps} />
             <div className="flex gap-1.5 items-center mt-1.5">
               <button
                 className="bg-brand text-primary-foreground border-none rounded-none px-3 py-1 text-[13px] cursor-pointer font-sans disabled:opacity-50 disabled:cursor-not-allowed inline-flex items-center gap-1.5"
-                onClick={onSaveTitle}
+                onClick={() => onSaveTitle(titleReason.current?.value || undefined)}
                 disabled={saving}
               >
                 {saving && <Spinner size="sm" />}{t('common.save')}
@@ -114,10 +121,11 @@ export function CardEditableFields({
               rows={8}
               autoFocus
             />
+            <textarea ref={contentReason} rows={1} {...reasonProps} />
             <div className="flex gap-1.5 items-center mt-1.5">
               <button
                 className="bg-brand text-primary-foreground border-none rounded-none px-3 py-1 text-[13px] cursor-pointer font-sans disabled:opacity-50 disabled:cursor-not-allowed inline-flex items-center gap-1.5"
-                onClick={onSaveContent}
+                onClick={() => onSaveContent(contentReason.current?.value || undefined)}
                 disabled={saving}
               >
                 {saving && <Spinner size="sm" />}{t('common.save')}

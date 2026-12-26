@@ -234,6 +234,11 @@
     "context_create_child_knowledge": "Créer une carte de connaissance enfant"
   },
   "card": {
+    "stale": "peut être obsolète",
+    "lastCheck": "Dernière vérification",
+    "markChecked": "Marquer comme vérifiée",
+    "markDisputed": "Marquer comme contestée",
+    "reason": "Motif de la modification (facultatif)",
     "header": "Détails de la carte",
     "deleted": "Cette carte a été supprimée.",
     "no_selection": "Sélectionnez un nœud pour afficher les détails de la carte.",

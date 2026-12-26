@@ -31,6 +31,14 @@ function fixture(seeds: TreeNodeWithCard[], children: Record<string, TreeNodeWit
 const group = (parent: string, type: "structure" | "knowledge", count: number) => Array.from({ length: count }, (_, i) => node(`${parent}-${i}`, type, parent));
 
 describe("Jev document revisions 3 and 5", () => {
+  it("only reorders selected results, preserving the original scores", async () => {
+    const f = fixture([node("old", "knowledge"), node("new", "knowledge")], {}, (_, id) => id === "old" ? 0.95 : 0.9);
+    f.deps.flaggedCards = async () => new Set(["old"]);
+    const { results } = await searchWithJev({ query: "orchard" }, f.deps);
+    expect(results.map(r => [r.card_id, r.score, r.may_be_out_of_date]))
+      .toEqual([["new", 0.9, false], ["old", 0.95, true]]);
+  });
+
   it("14 defers large structures before reading children and scores the cheap path first", async () => {
     const large = node("large", "structure"), cheap = node("cheap", "structure");
     const f = fixture([large, cheap], { large: group("large", "knowledge", 97), cheap: [node("target", "knowledge", "cheap")] },

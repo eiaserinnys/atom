@@ -1,3 +1,4 @@
+import { hasCheckColumns } from "../../services/card-freshness.js";
 import type { Card, TreeNode } from "../../shared/types.js";
 import { CARD_COLUMNS, rowToCard } from "./cards.js";
 import type { Queryable } from "../queryable.js";
@@ -155,7 +156,7 @@ export async function selectChildrenWithCardRows(
   parent_node_id: string | null
 ): Promise<Array<{ node: TreeNode; card: Card }>> {
   const result = await db.query(
-    `SELECT tn.*, ${CARD_ALIASED_COLUMNS}
+    `SELECT tn.*, ${CARD_ALIASED_COLUMNS}${await hasCheckColumns(db) ? ", c.last_checked_at, c.dispute_state" : ""}
      FROM tree_nodes tn
      JOIN cards c ON c.id = tn.card_id
      WHERE tn.parent_node_id IS NOT DISTINCT FROM $1
@@ -168,7 +169,7 @@ export async function selectChildrenWithCardRows(
       const name = column.replaceAll('"', "");
       cardRow[name] = row[`${CARD_ALIAS_PREFIX}${name}`];
     }
-    return { node: rowToNode(row), card: rowToCard(cardRow) };
+    return { node: rowToNode(row), card: rowToCard({ ...cardRow, last_checked_at: row.last_checked_at, dispute_state: row.dispute_state }) };
   });
 }
 

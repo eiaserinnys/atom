@@ -90,9 +90,9 @@ describe.each(["postgres", "sqlite"] as const)("versions on %s", backend => {
         const id = card.id;
         if (mode === "batch") {
           await executeBatchOp(null, { moves: [{ node_id, new_parent_node_id: b.node_id }],
-            updates: [{ card_id: id, content: "carried" }] }, owner);
+            updates: [{ card_id: id, content: "carried", edit_reason: "prior path reason" }] }, owner);
         } else {
-          await updateCard(null, id, { content: "carried" }, 1, owner);
+          await updateCard(null, id, { content: "carried", edit_reason: "prior path reason" }, 1, owner);
           const whole = mode === "parent" || mode === "expired move";
           await moveNode(whole ? q.node_id : node_id, { parent_node_id: b.node_id }, owner);
           if (mode === "Q") await moveNode(q.node_id, { parent_node_id: b.node_id }, owner);
@@ -103,6 +103,8 @@ describe.each(["postgres", "sqlite"] as const)("versions on %s", backend => {
         await updateCard(null, id, { content: "shared" }, 2, shared);
         const history = cardVersions(id, shared);
         const list = await history.list();
+        expect(JSON.stringify(list)).not.toContain("prior path reason");
+        expect((await cardVersions(id, owner).list()).items.some(r => r.edit_reason === "prior path reason")).toBe(true);
         expect(list.hidden).toBe(true);
         expect(list.items.map(item => item.version)).toEqual([2]);
         expect(JSON.stringify(list)).not.toMatch(/Private A|ancestor_ids|home_node_id|had_own_grants/);

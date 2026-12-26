@@ -234,6 +234,11 @@
     "context_create_child_knowledge": "Criar cartão de conhecimento filho"
   },
   "card": {
+    "stale": "pode estar desatualizado",
+    "lastCheck": "Última verificação",
+    "markChecked": "Marcar como verificado",
+    "markDisputed": "Marcar como contestado",
+    "reason": "Motivo da edição (opcional)",
     "header": "Detalhes do cartão",
     "deleted": "Este cartão foi excluído.",
     "no_selection": "Selecione um nó para ver os detalhes do cartão.",

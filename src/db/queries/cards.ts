@@ -1,3 +1,4 @@
+import { CHECK_INTERVAL_DAYS } from "../../services/card-freshness.js";
 import { cardActorIds, type CardActor } from "../../services/access/branch-access.js";
 import type { Card, CreateCardInput, UpdateCardInput } from "../../shared/types.js";
 import type { Queryable } from "../queryable.js";
@@ -12,7 +13,12 @@ export const CARD_COLUMNS = [
 export const CARD_COLUMN_LIST = CARD_COLUMNS.join(", ");
 
 export function rowToCard(row: Record<string, unknown>): Card {
+  const checked = row.last_checked_at ? new Date(row.last_checked_at as string).toISOString() : null;
+  const disputed = row.dispute_state === "disputed";
   return {
+    last_checked_at: checked,
+    dispute_state: disputed ? "disputed" : null,
+    may_be_out_of_date: disputed || (checked !== null && Date.now() - Date.parse(checked) > CHECK_INTERVAL_DAYS * 86400000),
     id: row["id"] as string,
     card_type: row["card_type"] as Card["card_type"],
     title: row["title"] as string,
@@ -43,7 +49,7 @@ export async function insertCard(
   const result = await db.query(
     `INSERT INTO cards (id, card_type, title, content, tags, "references", content_timestamp, source_type, source_ref, created_by, updated_by${creatorColumns})
      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11${creatorParameters})
-     RETURNING ${CARD_COLUMN_LIST}`,
+     RETURNING *`,
     [
       id,
       input.card_type,
@@ -66,7 +72,7 @@ export async function selectCardById(
   db: Queryable,
   id: string
 ): Promise<Card | null> {
-  const result = await db.query(`SELECT ${CARD_COLUMN_LIST} FROM cards WHERE id = $1`, [id]);
+  const result = await db.query(`SELECT * FROM cards WHERE id = $1`, [id]);
   if (result.rows.length === 0) return null;
   return rowToCard(result.rows[0]);
 }
@@ -80,7 +86,7 @@ export async function selectCardsByIds(
     const batch = ids.slice(offset, offset + 500);
     const placeholders = batch.map((_, index) => `$${index + 1}`).join(", ");
     const result = await db.query(
-      `SELECT ${CARD_COLUMN_LIST} FROM cards WHERE id IN (${placeholders})`,
+      `SELECT * FROM cards WHERE id IN (${placeholders})`,
       batch
     );
     cards.push(...result.rows.map(rowToCard));
@@ -206,7 +212,7 @@ export async function updateCardById(
   }
 
   const result = await db.query(
-    `UPDATE cards SET ${sets.join(", ")} ${whereClause} RETURNING ${CARD_COLUMN_LIST}`,
+    `UPDATE cards SET ${sets.join(", ")} ${whereClause} RETURNING *`,
     values
   );
 

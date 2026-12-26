@@ -19,3 +19,11 @@ Reads and searches are written by a background queue. Identical reads from the s
 An owner-bound key records both the person and key. Deleting it preserves the history entry’s key ID and name and the card’s person and text label. Cards and versions lose their key links. Turning the key off preserves those links.
 
 A whole deletion restored from Deleted cards contributes one `restore_card` change for the top node in the restore transaction. It includes no titles, text, counts or other card IDs. Failed or empty restores contribute nothing. Each restored card gets its own restore revision with the original deletion ID. Restored links do not get revisions. Access rules are never restored.
+
+## Checks and disputes
+
+Editors can send `POST /cards/:id/check` in the browser, `POST /api/cards/:cardId/check` with a write key, or call `check_card` with a card ID. Send `state` (`checked` or `disputed`) and the current `expected_version`. A stale version returns HTTP 409. A check records the time and actor and clears a dispute. Disputing keeps the previous check. Both actions appear in enabled activity history and refresh open cards without changing the edit time or version.
+
+A dispute or a check older than 180 days sets `may_be_out_of_date`. Never-checked cards start unflagged. Search halves relevance within each match group. Jev adjusts only the final order and returns the original scores. Deletion and restoration preserve the check and dispute.
+
+An edit can include an optional `edit_reason` of up to 500 characters. The Versions panel shows it to editors who can see the saved version. A reason by itself is rejected. Editing leaves checks and disputes intact.

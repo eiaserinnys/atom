@@ -248,13 +248,13 @@ export function CardDetail({ nodeId, verdict }: CardDetailProps) {
               titleDraft={titleDraft}
               setTitleDraft={titleDraft => updateDraft(current => ({ ...current, titleDraft }))}
               onStartTitleEdit={startTitleEdit}
-              onSaveTitle={() => { clearSaveError('title'); void saveTitle(card.id, titleDraft); }}
+              onSaveTitle={reason => { clearSaveError('title'); void saveTitle(card.id, titleDraft, reason); }}
               onCancelTitle={() => { clearSaveError('title'); updateDraft(current => ({ ...current, editingTitle: false, editBaseVersion: current.editingContent ? current.editBaseVersion : null, versionConflict: current.editingContent && current.versionConflict })); }}
               editingContent={editingContent}
               contentDraft={contentDraft}
               setContentDraft={contentDraft => updateDraft(current => ({ ...current, contentDraft }))}
               onStartContentEdit={startContentEdit}
-              onSaveContent={() => { clearSaveError('content'); void saveContent(card.id, contentDraft); }}
+              onSaveContent={reason => { clearSaveError('content'); void saveContent(card.id, contentDraft, reason); }}
               onCancelContent={() => { clearSaveError('content'); updateDraft(current => ({ ...current, editingContent: false, editBaseVersion: current.editingTitle ? current.editBaseVersion : null, versionConflict: current.editingTitle && current.versionConflict })); }}
             />
             {node.access_level === 'write' && <Versions title={card.title} key={card.id} id={card.id} current={card.version}

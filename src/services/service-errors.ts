@@ -1,3 +1,4 @@
+import type { UpdateCardInput } from "../shared/types.js";
 import { getDb } from "../db/client.js";
 import { selectCardById } from "../db/queries/cards.js";
 import { selectCanonicalNodeByCardId, selectNodeById } from "../db/queries/tree.js";
@@ -112,4 +113,13 @@ export function versionConflictMessage(cardId: string, expectedVersion: number |
   return `VersionConflict: card ${cardId} expected version ${expectedVersion}, actual ${actualVersion}. `
     + "Re-read the card with get_card, merge your change into the latest content, "
     + "and retry with its version as expected_version.";
+}
+
+export function validateEditReason(input: UpdateCardInput) {
+  const { edit_reason, ...fields } = input;
+  if (edit_reason === undefined) return;
+  if (typeof edit_reason !== "string" || [...edit_reason].length > 500)
+    throw new InvalidInputError("edit_reason must be a string of at most 500 characters");
+  if (!Object.values(fields).some(value => value !== undefined))
+    throw new InvalidInputError("An edit reason requires a card change");
 }

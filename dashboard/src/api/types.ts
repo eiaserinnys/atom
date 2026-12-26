@@ -48,6 +48,9 @@ export interface DeletePreview {
 }
 
 export interface CardData {
+  last_checked_at?: string | null;
+  dispute_state?: "disputed" | null;
+  may_be_out_of_date?: boolean;
   id: string;
   card_type: 'structure' | 'knowledge';
   title: string;
@@ -84,6 +87,7 @@ export interface UnfurlEntry {
 }
 
 export interface SearchResult {
+  may_be_out_of_date?: boolean;
   card_id: string;
   node_id: string | null;
   title: string;

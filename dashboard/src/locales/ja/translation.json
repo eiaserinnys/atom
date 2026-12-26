@@ -277,6 +277,11 @@
     "context_create_child_knowledge": "子知識カードを作成"
   },
   "card": {
+    "stale": "古い情報の可能性あり",
+    "lastCheck": "最終確認",
+    "markChecked": "確認済みにする",
+    "markDisputed": "異議を申し立てる",
+    "reason": "編集理由（任意）",
     "header": "カード詳細",
     "deleted": "このカードは削除されました。",
     "no_selection": "ノードを選択するとカード情報が表示されます。",

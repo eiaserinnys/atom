@@ -234,6 +234,11 @@
     "context_create_child_knowledge": "Kindwissenskarte erstellen"
   },
   "card": {
+    "stale": "möglicherweise veraltet",
+    "lastCheck": "Zuletzt geprüft",
+    "markChecked": "Als geprüft markieren",
+    "markDisputed": "Als strittig markieren",
+    "reason": "Änderungsgrund (optional)",
     "header": "Kartendetails",
     "deleted": "Diese Karte wurde gelöscht.",
     "no_selection": "Wählen Sie einen Knoten aus, um Kartendetails anzuzeigen.",

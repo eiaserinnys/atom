@@ -80,6 +80,8 @@ const ROOT = "__root__";
     }
     if (ev.event === "done") {
       m.done = d;
+      const flagged = new Set((d.results || []).filter(r => r.may_be_out_of_date).map(r => r.card_id));
+      for (const n of m.nodes.values()) if (flagged.has(n.cardId)) n.may_be_out_of_date = true;
       m.terminal = { status: d.status, code: d.error ? d.error.code : null, stop: d.stop_reason ?? null };
       let any = false; for (const n of m.nodes.values()) if (n.selected) { any = true; break; }
       if (!any) (d.results || []).forEach((r, i) => { for (const n of m.nodes.values()) if (n.nodeId === r.node_id) { n.selected = true; n.rank = i + 1; delta.selected.push(n.ref); } });

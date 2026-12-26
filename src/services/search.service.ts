@@ -51,6 +51,7 @@ const DOMAIN_SYNONYMS: Array<[RegExp, string[]]> = [
 export async function searchCards(
   filters: SearchFilters,
   caller?: BranchCaller,
+  penalize = true,
 ): Promise<SearchResult[]> {
   const db = readDatabase(getDb(), caller);
   const rootNodeId = await normalizeSearchRootNodeId(filters.root_node_id, caller);
@@ -58,7 +59,7 @@ export async function searchCards(
     ...filters,
     root_node_id: rootNodeId ?? undefined,
   };
-  const strictResults = await searchByBm25(db, normalizedFilters, caller?.accessScope === "branches");
+  const strictResults = await searchByBm25(db, normalizedFilters, caller?.accessScope === "branches", penalize);
   const rootNode = rootNodeId ? await getNode(rootNodeId, db) : null;
   const scopedStrictResults = trimResultsToScope(strictResults, rootNode?.card.title);
   if (scopedStrictResults.length > 0 || normalizedFilters.strategy === "strict") {
@@ -70,7 +71,7 @@ export async function searchCards(
       ...normalizedFilters,
       query: fallback.query,
       strategy: "strict",
-    }, caller?.accessScope === "branches");
+    }, caller?.accessScope === "branches", penalize);
 
     if (fallbackResults.length > 0) {
       return trimResultsToScope(fallbackResults, rootNode?.card.title)

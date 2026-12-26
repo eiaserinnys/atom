@@ -1,3 +1,4 @@
+import { hasCheckColumns } from "../card-freshness.js";
 import type { QueryResultRow } from "pg";
 import { CARD_COLUMNS } from "../../db/queries/cards.js";
 import type { DatabaseAdapter, Queryable } from "../../db/adapter.js";
@@ -19,7 +20,8 @@ export function readDatabase(db: Queryable & Pick<DatabaseAdapter, "dbType">, ca
 
   return {
     dbType: db.dbType,
-    query<T extends QueryResultRow>(statement: string, params: unknown[] = []) {
+    async query<T extends QueryResultRow>(statement: string, params: unknown[] = []) {
+      const checks = await hasCheckColumns(db, db.dbType) ? ", c.last_checked_at, c.dispute_state" : "";
       // The inner CTE names mask the physical tables only within the read.
       const query = statement.trimStart().replace(/\$([0-9]+)/g,
         (_, index: string) => `$${Number(index) + values.length}`);
@@ -38,7 +40,7 @@ export function readDatabase(db: Queryable & Pick<DatabaseAdapter, "dbType">, ca
            LEFT JOIN readable_placements parent ON parent.id = n.parent_node_id
          ),
          scoped_cards AS ${db.dbType === "sqlite" ? "MATERIALIZED " : ""}(
-           SELECT ${columns}, ${db.dbType === "sqlite" ? "c.rowid AS search_rowid" : "c.fts_vector"}
+           SELECT ${columns}${checks}, ${db.dbType === "sqlite" ? "c.rowid AS search_rowid" : "c.fts_vector"}
            FROM readable_card_grants g JOIN cards c ON c.id = g.card_id
          )
          SELECT * FROM (

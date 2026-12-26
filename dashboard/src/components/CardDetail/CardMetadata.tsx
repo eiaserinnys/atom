@@ -1,3 +1,7 @@
+import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { cardApi } from '../../api/cardApi';
+import { nodeQueryKey } from '../../query/queryKeys';
+import { FreshnessBadge } from '../FreshnessBadge';
 import type { TFunction } from 'i18next';
 import { Pencil } from 'lucide-react';
 import type { CardData, TreeNodeData } from '../../api/client';
@@ -33,10 +37,33 @@ export function CardMetadata({
   onSaveJournalLimit,
   onCancelJournalLimit,
 }: CardMetadataProps) {
+  const client = useQueryClient();
+  const check = useMutation({
+    mutationFn: (state: 'checked' | 'disputed') => cardApi.checkCard(card.id, state, card.version),
+    onSettled: async () => {
+      await Promise.all([
+        client.invalidateQueries({ queryKey: nodeQueryKey(node.id) }),
+        client.invalidateQueries({ queryKey: ['versions', card.id] }),
+      ]);
+    },
+  });
   const journalLimitLabel = formatJournalLimitLabel(node.journal_limit, t);
 
   return (
     <div className="grid grid-cols-[auto_1fr] gap-x-2.5 gap-y-1.5 items-baseline pt-2 border-t border-border">
+      {card.may_be_out_of_date && <div className="col-span-2"><FreshnessBadge /></div>}
+      {card.last_checked_at && <>
+        <span className="text-[13px] text-muted-foreground">{t('card.lastCheck')}</span>
+        <span className="text-[13px] text-foreground">{new Date(card.last_checked_at).toLocaleString(i18nLanguage)}</span>
+      </>}
+      {node.access_level === 'write' && <div className="col-span-2 flex flex-wrap gap-1.5">
+        {(['checked', 'disputed'] as const).map(state => <button key={state} type="button"
+          className="select-none border border-border px-2.5 py-1 text-[13px] text-foreground hover:bg-muted cursor-pointer disabled:opacity-50 focus-visible:outline-brand"
+          disabled={saving || check.isPending} onClick={() => check.mutate(state)}>
+          {t(state === 'checked' ? 'card.markChecked' : 'card.markDisputed')}
+        </button>)}
+        {check.isError && <p role="alert" className="text-[13px] text-node-error">{t('card.save_failed')}</p>}
+      </div>}
       {(card.source_type || card.source_ref) && <>
         <span className="text-[13px] text-muted-foreground">{t('card.source')}</span>
         <span className="text-[13px] text-foreground break-all">

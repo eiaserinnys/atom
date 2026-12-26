@@ -6,7 +6,7 @@ import { z } from "zod";
 import {
   createCard,
   getCard,
-  updateCard,
+  updateCard, checkCard,
   deleteCard,
   previewCardDeletion,
   getBacklinks,
@@ -78,6 +78,7 @@ export function registerCardTools(server: McpServer, agentId: string, caller?: B
       content_timestamp: z.string().optional().describe("Override the auto-set content timestamp (ISO format)."),
       source_type: z.string().nullable().optional().describe("Update origin type. Null to clear."),
       source_ref: z.string().nullable().optional().describe("Update origin reference. Null to clear."),
+      edit_reason: z.string().optional(),
       expected_version: z.number().int().optional().describe("Optimistic lock: version from get_card. Reject if card.version ≠ this value. Send it when another session may edit this card."),
     },
     async (args) => {
@@ -90,6 +91,11 @@ export function registerCardTools(server: McpServer, agentId: string, caller?: B
       return { content: [{ type: "text", text: JSON.stringify(result.card) }] };
     }
   );
+
+  server.tool("check_card", "Mark this version checked (clears dispute) or disputed without editing.",
+    { card_id: uuidSchema, state: z.enum(["checked", "disputed"]), expected_version: z.number().int() },
+    async args => ({ content: [{ type: "text", text: JSON.stringify(
+      await checkCard(args.card_id, args, mutationCaller, agentId)) }] }));
 
   // delete_card
   server.tool(

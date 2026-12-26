@@ -20,6 +20,7 @@ export const READ_ONLY_MCP_TOOLS = [
 export const WRITE_MCP_TOOLS = [
   "create_card",
   "update_card",
+  "check_card",
   "delete_card",
   "create_symlink",
   "move_node",

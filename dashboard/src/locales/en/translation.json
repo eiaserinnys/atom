@@ -428,6 +428,11 @@
     "context_create_child_knowledge": "Create child knowledge card"
   },
   "card": {
+    "stale": "may be out of date",
+    "lastCheck": "Last checked",
+    "markChecked": "Mark as checked",
+    "markDisputed": "Mark as disputed",
+    "reason": "Edit reason (optional)",
     "header": "Card Detail",
     "deleted": "This card has been deleted.",
     "no_selection": "Select a node to view card details.",
