@@ -100,6 +100,32 @@ describe('CardDetail edit version tracking', () => {
     vi.unstubAllGlobals();
   });
 
+  test.each(['card:deleted', 'node:deleted'] as const)('Refresh after %s during erase shows the deleted panel', async type => {
+    queryClient.setQueryData(nodeQueryKey('node-1'), { ...currentNode, access_level: 'write' });
+    queryClient.setQueryData(['versions', 'card-1', 1], { items: [], editor: {}, canErase: true });
+    await select('node-1');
+    const button = (label: string) => [...container.querySelectorAll('button')].find(b => b.textContent === label)!;
+    click(button(english.versions.titlePanel));
+    click(button(english.deleted.eraseButton));
+
+    vi.mocked(api.getNode).mockRejectedValue(new ApiError(404, 'NODE_NOT_FOUND'));
+    vi.mocked(fetch).mockResolvedValue(new Response('{"code":"CARD_STATE_CHANGED"}', { status: 409 }));
+    act(() => {
+      applyAtomEventToCache(queryClient, type === 'card:deleted'
+        ? { type, cardId: 'card-1', nodeIds: ['node-1'], parentNodeIds: [null], actor: null }
+        : { type, nodeId: 'node-1' }, 'node-1');
+    });
+    click(container.querySelector('[role="dialog"] button:last-child')!);
+    const settle = () => act(async () => { await new Promise(resolve => setTimeout(resolve, 20)); });
+    await settle();
+    expect(container.textContent).toContain(english.deleted.eraseConflict);
+    click(container.querySelector('[role="dialog"] button:last-child')!);
+    await settle();
+    expect(container.textContent).toContain(english.card.deleted);
+    expect(container.textContent).not.toContain(english.deleted.eraseButton);
+    expect(container.textContent).not.toContain('Original body');
+  });
+
   test('card switches isolate title, body and journal drafts and restore them on return', async () => {
     cacheSecondCard();
     click(container.querySelector(`[aria-label="${english.card.edit_title}"]`)!);

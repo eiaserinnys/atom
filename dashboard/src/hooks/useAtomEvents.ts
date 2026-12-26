@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef } from 'react';
-import { useQueryClient, type QueryClient } from '@tanstack/react-query';
+import { useQueryClient, type QueryClient, type QueryKey } from '@tanstack/react-query';
 import type { AtomEvent, AtomPatchEvent } from '../types/events';
 import type { TreeNodeData } from '../api/client';
 import { applyChildrenPatch, applyTreePatch, shouldInvalidateCompile } from '../utils/treePatching';
@@ -216,6 +216,12 @@ function syncAffectedParentChildCounts(queryClient: QueryClient, event: AtomPatc
   }
 }
 
+function markNodeDeleted(queryClient: QueryClient, queryKey: QueryKey) {
+  // Keep an open panel subscribed so Refresh can refetch it after an erase conflict.
+  queryClient.removeQueries({ queryKey, type: 'inactive' });
+  void queryClient.invalidateQueries({ queryKey, refetchType: 'none' });
+}
+
 function patchNodeCaches(queryClient: QueryClient, event: AtomPatchEvent): void {
   switch (event.type) {
     case 'card:updated': {
@@ -231,7 +237,7 @@ function patchNodeCaches(queryClient: QueryClient, event: AtomPatchEvent): void 
       const allNodeCaches = queryClient.getQueriesData<TreeNodeData>({ queryKey: allNodeQueryKey() });
       for (const [key, data] of allNodeCaches) {
         if (data?.card_id === event.cardId) {
-          queryClient.removeQueries({ queryKey: key });
+          markNodeDeleted(queryClient, key);
         }
       }
       break;
@@ -251,7 +257,7 @@ function patchNodeCaches(queryClient: QueryClient, event: AtomPatchEvent): void 
       }
       break;
     case 'node:deleted':
-      queryClient.removeQueries({ queryKey: nodeQueryKey(event.nodeId) });
+      markNodeDeleted(queryClient, nodeQueryKey(event.nodeId));
       break;
     case 'card:created':
     case 'node:created':
