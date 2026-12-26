@@ -234,6 +234,7 @@
     "context_create_child_knowledge": "Criar cartão de conhecimento filho"
   },
   "card": {
+    "disputed": "Contestado",
     "stale": "pode estar desatualizado",
     "lastCheck": "Última verificação",
     "markChecked": "Marcar como verificado",

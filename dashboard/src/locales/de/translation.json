@@ -234,6 +234,7 @@
     "context_create_child_knowledge": "Kindwissenskarte erstellen"
   },
   "card": {
+    "disputed": "Strittig",
     "stale": "möglicherweise veraltet",
     "lastCheck": "Zuletzt geprüft",
     "markChecked": "Als geprüft markieren",

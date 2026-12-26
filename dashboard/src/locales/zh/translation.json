@@ -277,6 +277,7 @@
     "context_create_child_knowledge": "创建子知识卡片"
   },
   "card": {
+    "disputed": "有争议",
     "stale": "信息可能已过时",
     "lastCheck": "上次核实",
     "markChecked": "标记为已核实",

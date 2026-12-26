@@ -277,6 +277,7 @@
     "context_create_child_knowledge": "子知識カードを作成"
   },
   "card": {
+    "disputed": "異議あり",
     "stale": "古い情報の可能性あり",
     "lastCheck": "最終確認",
     "markChecked": "確認済みにする",

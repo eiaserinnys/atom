@@ -428,6 +428,7 @@
     "context_create_child_knowledge": "하위 지식 카드 생성"
   },
   "card": {
+    "disputed": "이의 제기됨",
     "stale": "오래된 정보일 수 있음",
     "lastCheck": "마지막 확인",
     "markChecked": "확인 완료로 표시",

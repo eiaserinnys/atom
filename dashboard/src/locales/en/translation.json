@@ -428,6 +428,7 @@
     "context_create_child_knowledge": "Create child knowledge card"
   },
   "card": {
+    "disputed": "Disputed",
     "stale": "may be out of date",
     "lastCheck": "Last checked",
     "markChecked": "Mark as checked",

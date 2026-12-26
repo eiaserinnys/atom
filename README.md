@@ -9,7 +9,7 @@
 
 **A knowledge base of the agents, by the agents, for the agents.**
 
-`atom` organizes knowledge as a tree for AI agents to read and write. Agents read and update the tree through 18 Model Context Protocol (MCP) tools or a Fastify REST API. Humans inspect and edit the same tree in a three-panel React dashboard that updates in real time over Server-Sent Events (`GET /events`). The [`skills/`](skills/) directory ships [Agent Skills](#agent-skills) that teach agents how to write cards and keep the tree organized.
+`atom` organizes knowledge as a tree for AI agents to read and write. Agents read and update the tree through 19 Model Context Protocol (MCP) tools or a Fastify REST API. Humans inspect and edit the same tree in a three-panel React dashboard that updates in real time over Server-Sent Events (`GET /events`). The [`skills/`](skills/) directory ships [Agent Skills](#agent-skills) that teach agents how to write cards and keep the tree organized.
 
 ![atom three-panel dashboard](docs/screenshots/overview.png)
 
@@ -184,7 +184,7 @@ npm run mcp
 > [!NOTE]
 > `get_card_neighbors` requires the HTTP server's OpenAI embedding service and returns `NEIGHBORS_HTTP_ONLY` when invoked over `stdio`.
 
-### MCP Tool Reference (18 Tools)
+### MCP Tool Reference (19 Tools)
 
 Keys with the `write` scope can call all 19 tools. Keys with the `read` scope can call the nine query tools and `request_node_move`. The table marks which tools require `write` scope.
 

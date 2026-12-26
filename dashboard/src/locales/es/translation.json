@@ -234,6 +234,7 @@
     "context_create_child_knowledge": "Crear tarjeta de conocimiento hija"
   },
   "card": {
+    "disputed": "En disputa",
     "stale": "puede estar desactualizada",
     "lastCheck": "Última revisión",
     "markChecked": "Marcar como verificada",

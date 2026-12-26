@@ -50,7 +50,9 @@ describe.each(["postgres", "sqlite"] as const)("card checks on %s", backend => {
       try {
         const revisions = () => db.query("SELECT id FROM card_revisions WHERE card_id = $1", [cardId]);
         const originalCount = (await revisions()).rows.length;
-        expect((await mark("checked", 0)).statusCode).toBe(409);
+        const stale = await mark("checked", 0);
+        expect(stale.statusCode).toBe(409);
+        expect(stale.json()).toMatchObject({ error: "VERSION_CONFLICT", code: "VERSION_CONFLICT", current_version: card.version });
         const checked = (await mark("checked")).json();
         expect(checked.last_checked_at).toBeTruthy();
         expect((await mark("disputed")).statusCode).toBe(200);

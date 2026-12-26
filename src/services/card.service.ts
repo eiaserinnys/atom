@@ -30,7 +30,7 @@ import {
   type DeletionSummary,
 } from "./node-deletion.service.js";
 import { resolveWriteParentNodeId } from "./tree-parent.js";
-import { assertUuidArray, assertValidCardTitle, cardNotFound, InvalidInputError, ServiceError, validateEditReason, versionConflictMessage } from "./service-errors.js";
+import { assertUuidArray, assertValidCardTitle, cardNotFound, CardVersionConflictError, InvalidInputError, ServiceError, validateEditReason, versionConflictMessage } from "./service-errors.js";
 
 export async function createCard(
   agentIdOrInput: string | null | CreateCardInput,
@@ -221,7 +221,7 @@ export async function checkCard(id: string, body: unknown, caller?: BranchCaller
     const current = await selectCardById(tx, id);
     if (!current) throw await cardNotFound(id, tx);
     if (current.version !== expected_version)
-      throw new ServiceError(409, "VERSION_CONFLICT", versionConflictMessage(id, expected_version, current.version));
+      throw new CardVersionConflictError(versionConflictMessage(id, expected_version, current.version), current.version);
     if (state === "checked") {
       await tx.query(`UPDATE cards SET last_checked_at = $1, last_checked_by_user_id = $2,
         last_checked_by_key_id = $3, dispute_state = NULL WHERE id = $4`,

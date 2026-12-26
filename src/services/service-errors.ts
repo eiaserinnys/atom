@@ -36,6 +36,12 @@ export class InvalidInputError extends ServiceError {
   }
 }
 
+export class CardVersionConflictError extends ServiceError {
+  constructor(message: string, readonly currentVersion: number) {
+    super(409, "VERSION_CONFLICT", message);
+  }
+}
+
 export class ConflictError extends ServiceError {
   constructor(message: string) {
     super(409, "VERSION_CONFLICT", message);

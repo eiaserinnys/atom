@@ -234,6 +234,7 @@
     "context_create_child_knowledge": "Создать дочернюю карточку знаний"
   },
   "card": {
+    "disputed": "Оспорено",
     "stale": "возможно, устарело",
     "lastCheck": "Последняя проверка",
     "markChecked": "Отметить как проверенное",

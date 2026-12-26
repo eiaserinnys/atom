@@ -270,6 +270,8 @@ export function CardDetail({ nodeId, verdict }: CardDetailProps) {
               refreshCurrent={async () => (await refetch({ throwOnError: true })).data!.card.version}
               busy={saving || editingTitle || editingContent} />}
             <CardMetadata
+              key={card.id}
+              checkDisabled={saving || editingTitle || editingContent}
               card={card}
               node={node}
               t={t}
