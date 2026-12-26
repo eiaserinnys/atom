@@ -30,13 +30,16 @@ function Changes({ data }: { data: Comparison }) {
   ));
 }
 
-export function Versions({ id, title, current, busy }: { id: string; title?: string; current: number; busy: boolean }) {
+export function Versions({ id, title, current, busy, refreshCurrent }: {
+  id: string; title?: string; current: number; busy: boolean; refreshCurrent: () => Promise<number>;
+}) {
   const { t } = useTranslation();
   const client = useQueryClient();
   const [left, setLeft] = useState<number>();
   const [right, setRight] = useState(current);
   const [expected, setExpected] = useState(current);
   const toggle = useRef<HTMLButtonElement>(null);
+  const compareWith = useRef<HTMLSelectElement>(null);
   const [open, setOpen] = useState(false);
   const history = useQuery({ queryKey: ['versions', id, current], queryFn: () => versionsApi.list(id), retry: false });
   const comparison = useQuery({
@@ -54,12 +57,27 @@ export function Versions({ id, title, current, busy }: { id: string; title?: str
       await client.invalidateQueries();
     },
   });
+  const refresh = useMutation({
+    mutationFn: async () => {
+      if (change.error instanceof VersionConflictError) return refreshCurrent();
+      await client.invalidateQueries();
+    },
+    onSuccess: version => {
+      if (version !== undefined) {
+        // The card can advance again between the conflict and the reload.
+        setRight(version);
+        setExpected(version);
+      }
+      change.reset();
+      (compareWith.current ?? toggle.current)?.focus();
+    },
+  });
   if (history.error instanceof ApiError && history.error.status === 403) return null;
   const writer = (who: Writer) => [who.person, who.key_name && t('versions.key', { name: who.key_name })]
     .filter(Boolean).join(' · ') || t('versions.unknown');
   const data = history.data;
   const choices = [...new Set([current, ...(left ? [left, right] : []), ...(data?.items ?? []).filter(row => row.kind === 'edit').map(row => row.version)])];
-  const disabled = busy || change.isPending;
+  const disabled = busy || change.isPending || refresh.isPending;
   return <section className="space-y-2 text-sm break-words">
     {data && <p className="text-muted-foreground">{t('versions.editor')} · {writer(data.editor)}</p>}
     <button ref={toggle} type="button" className={button} aria-expanded={open} onClick={() => setOpen(!open)}>
@@ -69,7 +87,7 @@ export function Versions({ id, title, current, busy }: { id: string; title?: str
       {history.isPending && <Spinner label={t('common.loading')} />}
       {(history.isError || comparison.isError || change.isError) && <p role="alert">
         {change.error instanceof VersionConflictError ? t('versions.conflict') : t('versions.error')}{' '}
-        <button className={button} onClick={() => { change.reset(); void client.invalidateQueries(); }}>{t('card.refresh')}</button>
+        <button className={button} disabled={refresh.isPending} onClick={() => refresh.mutate()}>{t('card.refresh')}</button>
       </p>}
       {data?.hidden && <p>{t('versions.hidden')}</p>}
       {data && !data.items.length && <p>{t('versions.empty')}</p>}
@@ -77,7 +95,7 @@ export function Versions({ id, title, current, busy }: { id: string; title?: str
         <div className="flex flex-wrap items-center gap-2">
           {[left, right].map((value, i) => <label key={i}>
             {t(i ? 'versions.with' : 'versions.compare')}{' '}
-            <select className="bg-background border border-border p-1" value={value}
+            <select ref={i ? compareWith : undefined} className="bg-background border border-border p-1" value={value}
               onChange={event => {
                 const version = Number(event.target.value);
                 (i ? setRight : setLeft)(version);
