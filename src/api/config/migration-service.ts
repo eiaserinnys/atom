@@ -25,6 +25,10 @@ export type ConfigMigrationResult =
 
 // Order follows the foreign keys between the copied tables.
 const permissionColumns = {
+  card_revisions: ['id', 'seq', 'card_id', 'version', 'kind', 'card_type', 'title', 'content', 'references', 'tags',
+    'content_timestamp', 'source_type', 'source_ref', 'author_user_id', 'author_key_id', 'actor_user_id',
+    'actor_key_id', 'home_node_id', 'ancestor_ids', 'new_ancestor_ids', 'had_own_grants', 'deletion_id', 'written_at', 'created_at'],
+  deleted_nodes: ['deletion_id', 'node_id', 'card_id', 'parent_node_id', 'position', 'is_symlink', 'had_own_grants'],
   admin_keys: ['id', 'name', 'secret_hash', 'is_active', 'created_by', 'created_at', 'last_used_at'],
   groups: ['id', 'name'],
   group_members: ['group_id', 'user_id'],
@@ -38,6 +42,8 @@ const permissionColumns = {
 type PermissionTable = keyof typeof permissionColumns;
 const permissionTables = Object.keys(permissionColumns) as PermissionTable[];
 const permissionPrimaryKeys = {
+  card_revisions: 'id',
+  deleted_nodes: 'deletion_id, node_id',
   admin_keys: 'id',
   groups: 'id',
   group_members: 'group_id, user_id',
@@ -169,14 +175,21 @@ async function copySqliteRowsToPostgres(
       const values = columns.map((_, index) => `$${index + 1}`).join(', ');
       for (const row of rows) {
         await tx.query(
-          `INSERT INTO ${table} (${columns.join(', ')}) VALUES (${values})
+          `INSERT INTO ${table} (${columns.map(name => name === "references" ? '"references"' : name).join(", ")}) VALUES (${values})
            ON CONFLICT (${permissionPrimaryKeys[table]}) DO NOTHING`,
-          columns.map((column) => column === 'everyone' || column === 'confirmed' || column === 'is_active'
-            ? Boolean(row[column])
-            : column === 'source' ? row[column] ?? 'manual' : row[column]),
+          columns.map((column) => {
+            const value = row[column];
+            if (["everyone", "confirmed", "is_active", "is_symlink", "had_own_grants"].includes(column)) return Boolean(value);
+            if (column === "references" || column === "tags") return value == null ? null : parseSqliteJsonArrayField(value);
+            return column === "source" ? value ?? "manual" : value;
+          }),
         );
       }
       counts[table] = rows.length;
+      if (table === "card_revisions" && rows.length) {
+        // Explicit sequence values do not advance PostgreSQL serials.
+        await tx.query("SELECT setval(pg_get_serial_sequence('card_revisions', 'seq'), MAX(seq)) FROM card_revisions");
+      }
     }
     return counts;
   });
@@ -210,6 +223,9 @@ async function copyUsers(sqliteDb: SqliteMigrationDatabase, tx: Queryable): Prom
         ['group_members', 'user_id'],
         ['user_identities', 'user_id'],
         ['cards', 'created_by_user_id'],
+        ['cards', 'updated_by_user_id'],
+        ['card_revisions', 'actor_user_id'],
+        ['card_revisions', 'author_user_id'],
         ['move_requests', 'requested_by_user_id'],
         ['move_requests', 'decided_by_user_id'],
       ]) {
@@ -252,8 +268,8 @@ async function copyCards(sqliteDb: SqliteMigrationDatabase, tx: Queryable): Prom
     const refs = parseSqliteJsonArrayField(c['references']);
     const tags = parseSqliteJsonArrayField(c['tags']);
     await tx.query(
-      `INSERT INTO cards (id, card_type, title, content, "references", tags, card_timestamp, content_timestamp, source_type, source_ref, source_snapshot, version, updated_at, created_by, updated_by, created_by_user_id, created_by_key_id)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)
+      `INSERT INTO cards (id, card_type, title, content, "references", tags, card_timestamp, content_timestamp, source_type, source_ref, source_snapshot, version, updated_at, created_by, updated_by, created_by_user_id, created_by_key_id, updated_by_user_id, updated_by_key_id)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19)
        ON CONFLICT (id) DO NOTHING`,
       [
         c['id'],
@@ -273,6 +289,8 @@ async function copyCards(sqliteDb: SqliteMigrationDatabase, tx: Queryable): Prom
         c['updated_by'] ?? null,
         c['created_by_user_id'] ?? null,
         c['created_by_key_id'] ?? null,
+        c['updated_by_user_id'] ?? null,
+        c['updated_by_key_id'] ?? null,
       ],
     );
   }
