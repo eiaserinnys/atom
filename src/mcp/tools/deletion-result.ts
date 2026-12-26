@@ -14,3 +14,6 @@ export function deletionResultContent(summary: DeletionSummary, dryRun: boolean)
 
 export const DRY_RUN_DESCRIPTION =
   "true = delete nothing and only report what would be deleted (deleted is false, dry_run is true). Default false.";
+
+export const RESTORE_DESCRIPTION =
+  "Deleted cards can be brought back for up to 30 days in the dashboard's Deleted cards view, by someone with access, unless an Admin permanently erased them. No MCP tool can do this. A card brought back alone returns without its symlinks and child cards. A symlink deleted without its card can't be brought back.";

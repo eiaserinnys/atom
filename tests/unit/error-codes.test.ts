@@ -272,6 +272,16 @@ describe("batch_op tells what moves and child_orders do, and does so", () => {
     expect(result.text).toContain("only one of before, after, to, or position may be specified");
   });
 
+  it("describes dashboard recovery and the last-link exception", async () => {
+    const { tools } = await mcp.client.listTools();
+    for (const name of ["delete_card", "delete_node", "batch_op"]) {
+      const tool = tools.find(t => t.name === name)!;
+      expect(tool.description?.split("Deleted cards can be brought back for up to 30 days in the dashboard's Deleted cards view, by someone with access, unless an Admin permanently erased them. No MCP tool can do this. A card brought back alone returns without its symlinks and child cards. A symlink deleted without its card can't be brought back.")).toHaveLength(2);
+      expect(JSON.stringify(tool)).not.toMatch(/cannot be undone/i);
+      expect(tool.description?.includes("permanently deleted")).toBe(name === "delete_node");
+    }
+  });
+
   it("states those rules in the tool description", async () => {
     const batch = (await mcp.client.listTools()).tools.find((tool) => tool.name === "batch_op");
     const description = batch?.description ?? "";
