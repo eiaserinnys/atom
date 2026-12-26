@@ -162,6 +162,8 @@ async function copySqliteRowsToPostgres(
   expectedTreeNodeCount: number,
 ): Promise<MigrationCopyCounts> {
   return db.transaction(async (tx) => {
+    // SQLite's zoneless timestamps are UTC. Explicit offsets still take precedence.
+    await tx.query("SET LOCAL TIME ZONE 'UTC'");
     const users = await copyUsers(sqliteDb, tx);
     const agents = await copyAgents(sqliteDb, tx);
     const cards = await copyCards(sqliteDb, tx);
