@@ -10,6 +10,7 @@
     "missing": "Die übergeordnete Karte fehlt. Wählen Sie einen neuen Ort.",
     "warning": "Eine Zugriffsregel wurde entfernt. Nach der Wiederherstellung können andere diese Karte und frühere Versionen sehen.",
     "eraseButton": "Versionen löschen",
+    "eraseConflict": "Die Karte wurde inzwischen gelöscht oder wiederhergestellt. Keine Version wurde gelöscht. Zum Prüfen bitte aktualisieren.",
     "eraseGone": "Alle gespeicherten Versionen von „{{title}}“ endgültig löschen? Die Karte lässt sich danach nicht mehr wiederherstellen.",
     "eraseLive": "Alle gespeicherten Versionen von „{{title}}“ endgültig löschen? Der aktuelle Text bleibt erhalten.",
     "delete": "Gelöscht",

@@ -65,6 +65,6 @@ export const deletedApi = {
     `/cards/deleted?title=${encodeURIComponent(title)}&page=${page}`),
   bringBack: (id: string, parent_node_id?: string | null) =>
     request(`/cards/${id}/restore`, { method: 'POST', body: JSON.stringify({ parent_node_id }) }),
-  erase: (id: string) =>
-    request(`/cards/${id}/versions/erase`, { method: 'POST', body: JSON.stringify({ confirm: true }) }),
+  erase: (id: string, deleted: boolean) =>
+    request(`/cards/${id}/versions/erase`, { method: 'POST', body: JSON.stringify({ confirm: true, deleted }) }),
 };

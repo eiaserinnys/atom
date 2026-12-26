@@ -10,6 +10,7 @@
     "missing": "Falta la tarjeta principal. Elige otra ubicación.",
     "warning": "Se eliminó una regla de acceso. Al restaurar aquí, otras personas podrían ver la tarjeta y sus versiones anteriores.",
     "eraseButton": "Borrar versiones",
+    "eraseConflict": "La tarjeta se eliminó o restauró mientras confirmabas. No se borró ninguna versión. Actualiza para comprobar su estado.",
     "eraseGone": "¿Borrar para siempre las versiones guardadas de «{{title}}»? No podrás restaurar la tarjeta.",
     "eraseLive": "¿Borrar para siempre las versiones guardadas de «{{title}}»? Se conserva el texto actual.",
     "delete": "Eliminada",

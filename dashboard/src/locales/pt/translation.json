@@ -10,6 +10,7 @@
     "missing": "O cartão pai não existe mais. Escolha outro local.",
     "warning": "Uma regra de acesso foi removida. Restaurar aqui pode dar a outras pessoas acesso ao cartão e às versões anteriores.",
     "eraseButton": "Apagar versões",
+    "eraseConflict": "O cartão foi excluído ou restaurado durante a confirmação. Nenhuma versão foi apagada. Atualize para conferir.",
     "eraseGone": "Apagar para sempre todas as versões salvas de “{{title}}”? Não será possível restaurar o cartão.",
     "eraseLive": "Apagar para sempre todas as versões salvas de “{{title}}”? O texto atual será mantido.",
     "delete": "Excluído",

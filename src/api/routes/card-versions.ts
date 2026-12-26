@@ -18,10 +18,11 @@ export function registerVersions(app: FastifyInstance) {
   });
   app.post<{ Params: { id: string }; Body: { parent_node_id?: string | null } }>(
     "/cards/:id/restore", req => restoreCard(req.params.id, req.mutationCaller, req.body?.parent_node_id));
-  app.post<{ Params: { id: string }; Body: { confirm?: boolean } }>(
+  app.post<{ Params: { id: string }; Body: { confirm?: boolean; deleted?: boolean } }>(
     "/cards/:id/versions/erase", req => {
       if (req.body?.confirm !== true) throw new InvalidInputError("Confirm permanent erasure");
-      return eraseVersions(req.params.id, req.mutationCaller);
+      if (typeof req.body.deleted !== "boolean") throw new InvalidInputError("Specify whether the card is deleted");
+      return eraseVersions(req.params.id, req.body.deleted, req.mutationCaller);
     });
   for (const prefix of ["", "/api"]) {
     const path = prefix + "/cards/:id/versions";

@@ -42,8 +42,14 @@ describe.each(["postgres", "sqlite"] as const)("deleted cards on %s", backend =>
         expect(item).not.toHaveProperty("had_own_grants");
         const url = "/cards/" + item.id;
         expect((await app.inject({ method: "POST", url: url + "/versions/erase" })).statusCode).toBe(400);
+        const erase = (deleted?: unknown) => app.inject({ method: "POST", url: url + "/versions/erase", payload: { confirm: true, deleted } });
+        expect((await erase()).statusCode).toBe(400);
+        expect((await erase("true")).statusCode).toBe(400);
+        expect((await erase(false)).statusCode).toBe(409);
         expect((await app.inject({ method: "POST", url: url + "/restore", payload: { parent_node_id: null } })).statusCode).toBe(200);
-        expect((await app.inject({ method: "POST", url: url + "/versions/erase", payload: { confirm: true } })).statusCode).toBe(200);
+        expect((await erase(true)).statusCode).toBe(409);
+        expect((await app.inject(url + "/versions")).json().items.map((r: { kind: string }) => r.kind)).toContain("delete");
+        expect((await erase(false)).statusCode).toBe(200);
         const versions = (await app.inject(url + "/versions")).json();
         expect(versions.items.map((row: { kind: string }) => row.kind)).toEqual(["erase", "restore", "create"]);
       } finally {
@@ -82,13 +88,13 @@ describe.each(["postgres", "sqlite"] as const)("deleted cards on %s", backend =>
       expect((await db.query(`SELECT r.actor_user_id FROM card_revisions r JOIN card_revisions d
         ON d.deletion_id = r.deletion_id WHERE d.kind = 'delete' AND r.kind = 'restore'`)).rows)
         .toEqual([{ actor_user_id: id }, { actor_user_id: id }]);
-      await eraseVersions(card.id, owner);
+      await eraseVersions(card.id, false, owner);
       expect(await snapshot()).toEqual(before);
       expect((await db.query("SELECT kind FROM card_revisions ORDER BY seq")).rows.map(r => r.kind))
         .toEqual(["create", "restore", "restore", "erase"]);
       await updateCard(null, card.id, { content: "third" }, 2, owner);
       await deleteNode(node_id, owner);
-      await eraseVersions(card.id, owner);
+      await eraseVersions(card.id, true, owner);
       await expect(restoreCard(card.id, owner)).rejects.toMatchObject({ statusCode: 404 });
       expect((await db.query("SELECT * FROM card_revisions WHERE content IS NOT NULL OR title IS NOT NULL")).rows).toEqual([]);
       expect((await db.query("SELECT actor_user_id, deletion_id FROM card_revisions WHERE kind='erase'")).rows)
@@ -128,6 +134,16 @@ describe.each(["postgres", "sqlite"] as const)("deleted cards on %s", backend =>
         expect((await deletedCards(editor, card.title)).items.map(r => r.id)).toContain(card.id);
         await restoreCard(card.id, editor);
       };
+      const parent = await make("Restricted", shared.node_id);
+      const separate = await make("Separate", parent.node_id);
+      await db.query("INSERT INTO branch_grants (id,node_id,user_id,level) VALUES ($1,$2,$3,'none')",
+        [randomUUID(), parent.node_id, editor.id]);
+      await deleteNode(separate.node_id, owner);
+      await deleteNode(parent.node_id, owner);
+      await restoreCard(parent.card.id, owner);
+      await hidden(separate);
+      expect((await deletedCards(owner, "Separate")).items).toMatchObject([{ warning: true }]);
+
       const branch = await make("Branch", shared.node_id);
       const child = await make("Child", branch.node_id);
       await deleteNode(branch.node_id, owner);
@@ -144,7 +160,7 @@ describe.each(["postgres", "sqlite"] as const)("deleted cards on %s", backend =>
       await restoreCard(locked.card.id, owner);
       await hidden(nested);
       expect((await deletedCards(owner, "Nested")).items).toMatchObject([{ warning: true }]);
-      await expect(eraseVersions(nested.card.id, editor)).rejects.toMatchObject({ statusCode: 403 });
+      await expect(eraseVersions(nested.card.id, true, editor)).rejects.toMatchObject({ statusCode: 403 });
       const deeper = await make("Deeper", shared.node_id);
       for (const scenario of ["deeper", "direct", "removed", "inherited", "denied"]) {
         const p = await make("P", scenario === "deeper" ? shared.node_id : privateHome.node_id);

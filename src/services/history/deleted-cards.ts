@@ -2,7 +2,8 @@ import { randomUUID } from "node:crypto";
 import { getDb } from "../../db/client.js";
 import type { Queryable } from "../../db/queryable.js";
 import { selectCardById } from "../../db/queries/cards.js";
-import { selectNodeById } from "../../db/queries/tree.js";
+import { recordChange } from "./writer.js";
+import { selectCanonicalNodeByCardId, selectNodeById } from "../../db/queries/tree.js";
 import { lockTreeStructure } from "../../db/queries/tree-lock.js";
 import { findUserById } from "../../db/queries/users.js";
 import { eventBus } from "../../events/eventBus.js";
@@ -55,10 +56,12 @@ async function* available(db: Queryable, caller: BranchCaller | undefined, title
       if (caller?.accessScope === "branches" && (!parent || missing ||
           await nodeAccessLevel(db, caller, parent) !== "write" ||
           !await canReadSavedPath(db, caller, row.home_node_id, saved, true))) continue;
-      const rules = await db.query<{ node_id: string }>(
-        "SELECT node_id FROM deleted_nodes WHERE deletion_id = $1 AND deleted_at >= $2 AND had_own_grants",
-        [row.deletion_id, cutoff]);
-      const warning = rules.rows.some(rule => rule.node_id === row.home_node_id || saved.includes(rule.node_id));
+      const path = [row.home_node_id, ...saved];
+      const rules = await db.query(
+        `SELECT 1 FROM deleted_nodes WHERE deleted_at >= $1 AND had_own_grants
+          AND node_id IN (${path.map((_, i) => "$" + (i + 2)).join(", ")}) LIMIT 1`,
+        [cutoff, ...path]);
+      const warning = rules.rows.length > 0;
       if (warning && caller?.accessScope === "branches") continue;
       yield { row, warning, missing };
     }
@@ -102,6 +105,7 @@ export async function restoreCard(id: string, caller?: BranchCaller, destination
       SELECT node_id, card_id, $1, position, FALSE, node_created_at, journal_limit FROM deleted_nodes
       WHERE deletion_id = $2 AND node_id = $3`, [parent, row.deletion_id, row.home_node_id]);
     await recordRevision(tx, { kind: "restore", cardId: id, deletionId: row.deletion_id }, caller);
+    await recordChange(tx, "restore_card", caller, row.home_node_id);
     const card = await selectCardById(tx, id);
     const node = await selectNodeById(tx, row.home_node_id);
     if (!card || !node) throw unavailable();
@@ -113,18 +117,25 @@ export async function restoreCard(id: string, caller?: BranchCaller, destination
   return { id, node_id: node.id };
 }
 
-export async function eraseVersions(id: string, caller?: BranchCaller) {
+export async function eraseVersions(id: string, deleted: boolean, caller?: BranchCaller) {
   const db = getDb();
   await db.transaction(async tx => {
     if (caller?.subject !== "user" || caller.keyId || (await findUserById(tx, caller.id))?.role !== "admin") {
       throw new ServiceError(403, "WRITE_ACCESS_REQUIRED", "Admin access required");
     }
     await lockTreeStructure(tx);
-    if (await selectCardById(tx, id)) {
+    const live = await selectCardById(tx, id);
+    if (deleted !== !live) {
+      throw new ServiceError(409, "CARD_STATE_CHANGED", "Card was deleted or restored");
+    }
+    if (live) {
+      const home = await selectCanonicalNodeByCardId(tx, id);
+      await recordChange(tx, "erase_versions", caller, home?.id);
       await recordRevision(tx, { kind: "erase", cardId: id }, caller);
     } else {
       const found = await available(tx, caller, "", id).next();
       if (found.done) throw unavailable();
+      await recordChange(tx, "erase_versions", caller, found.value.row.home_node_id);
       await tx.query(`INSERT INTO card_revisions (id, card_id, version, kind, actor_user_id, home_node_id,
         ancestor_ids, written_at, created_at)
         SELECT $1, card_id, version, 'erase', $2, home_node_id, ancestor_ids, written_at, $3

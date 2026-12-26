@@ -19,6 +19,7 @@ interface DeleteConfirmModalProps {
   onConfirm: () => void;
   onClose: () => void;
   isLoading?: boolean;
+  refreshOnly?: boolean;
   errorMessage?: string;
 }
 
@@ -61,6 +62,7 @@ export function DeleteConfirmModal({
   onConfirm,
   onClose,
   isLoading = false,
+  refreshOnly,
   errorMessage,
 }: DeleteConfirmModalProps) {
   const { t } = useTranslation();
@@ -86,7 +88,7 @@ export function DeleteConfirmModal({
       >
         <h2 id={titleId} className="text-base font-semibold text-foreground">{eraseHistory ? t('deleted.eraseButton') : t(isSymlink ? 'delete_modal.title_link' : 'delete_modal.title_node')}</h2>
 
-        <div className="text-sm text-foreground">
+        <div role={refreshOnly ? "alert" : undefined} className="text-sm text-foreground">
           {eraseHistory ?? t(isSymlink ? 'delete_modal.body_link' : 'delete_modal.body_node', { name: title })}
         </div>
 
@@ -108,9 +110,9 @@ export function DeleteConfirmModal({
           <button
             onClick={onConfirm}
             disabled={isLoading || isChecking || preview?.status === 'forbidden'}
-            className="px-3 py-1.5 text-sm bg-node-error hover:opacity-90 text-primary-foreground rounded-none transition-colors disabled:opacity-40 disabled:cursor-not-allowed inline-flex items-center gap-1.5"
+            className={`px-3 py-1.5 text-sm ${refreshOnly ? "bg-primary" : "bg-node-error"} hover:opacity-90 text-primary-foreground rounded-none transition-colors disabled:opacity-40 disabled:cursor-not-allowed inline-flex items-center gap-1.5`}
           >
-            {isLoading && <Spinner size="sm" />}{t(eraseHistory ? 'deleted.eraseButton' : 'delete_modal.confirm_btn')}
+            {isLoading && <Spinner size="sm" />}{t(refreshOnly ? 'card.refresh' : eraseHistory ? 'deleted.eraseButton' : 'delete_modal.confirm_btn')}
           </button>
         </div>
       </div>
