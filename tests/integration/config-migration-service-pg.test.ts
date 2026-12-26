@@ -367,3 +367,15 @@ it("copies last editors, ordered revisions and deleted positions, then continues
     await pg.query("DELETE FROM card_revisions WHERE card_id=$1", [cardId]);
   }
 });
+
+it("copies key ownership independently of the creator", async () => {
+  const source = new Database(sqlitePath);
+  try {
+    source.prepare("UPDATE agents SET created_by = NULL, owner_user_id = ? WHERE id = ?").run(sourceUser, agentId);
+  } finally {
+    source.close();
+  }
+  expect(await migrate()).toEqual({ ok: true });
+  const keys = await getIntegrationTestPool().query("SELECT created_by, owner_user_id FROM agents WHERE id = $1", [agentId]);
+  expect(keys.rows).toEqual([{ created_by: null, owner_user_id: sourceUser }]);
+});
