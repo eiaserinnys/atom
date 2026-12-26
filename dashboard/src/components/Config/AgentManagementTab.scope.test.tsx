@@ -157,6 +157,15 @@ describe('Agent API key scopes', () => {
     expect((host.querySelector('#agent-scope-agent-read') as HTMLSelectElement).value).toBe('write');
   });
 
+  test('only ordinary keys offer reissue to an admin', async () => {
+    Object.assign(agents[0], { owner_user_id: 'owner', owner_name: 'Jamie' });
+    await render('admin');
+    const actions = (id: string) => host.querySelector('#agent-scope-' + id)?.parentElement;
+    expect(actions('agent-read')).toBeTruthy();
+    expect(actions('agent-read')?.textContent).not.toContain('agents.reissue');
+    expect(actions('agent-write')?.textContent).toContain('agents.reissue');
+  });
+
   test('editor sees scope text without key creation or management controls', async () => {
     await render('editor');
 

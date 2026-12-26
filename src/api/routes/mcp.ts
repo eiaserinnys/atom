@@ -4,7 +4,7 @@ import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/
 import { registerAllTools } from "../../mcp/register-tools.js";
 import type { NeighborService } from "../../services/embeddings/neighbors.js";
 import { createScopedMcpServer, explainDisabledWriteTools } from "../../mcp/tool-scope.js";
-import { agentBranchCaller, agentCaller, agentKeyVerifier } from "../agent-key-auth.js";
+import { resolveAgentKey } from "../agent-key-auth.js";
 import type { FastifyPluginAsync } from "fastify";
 
 export interface McpRoutesOptions {
@@ -20,18 +20,18 @@ export const mcpRoutes: FastifyPluginAsync<McpRoutesOptions> = async (app, optio
       return reply.status(401).send({ error: 'Unauthorized: x-api-key header required' });
     }
 
-    const agent = await agentKeyVerifier.verify(secret);
+    const agent = await resolveAgentKey(secret);
 
     if (!agent) {
       return reply.status(401).send({ error: 'Unauthorized' });
     }
 
-    request.mutationCaller = agentCaller(agent);
+    request.mutationCaller = agent.caller;
     const server = new McpServer({ name: "atom", version: "0.1.0" });
     const alwaysLoadHeader = request.headers['x-mcp-always-load'] as string | undefined;
     const alwaysLoad = new Set(alwaysLoadHeader?.split(",").map((name) => name.trim()));
     const scopedServer = createScopedMcpServer(server, agent.scope, alwaysLoad);
-    registerAllTools(scopedServer, { agentId: agent.agent_id, scope: agent.scope, neighbors: neighborService, caller: agentBranchCaller(agent), mutationCaller: agentCaller(agent) });
+    registerAllTools(scopedServer, { agentId: agent.agentId, scope: agent.scope, neighbors: neighborService, caller: agent.caller.accessScope === "branches" ? agent.caller : undefined, mutationCaller: agent.caller });
     explainDisabledWriteTools(server, agent.scope, options.history, request.mutationCaller);
 
     const transport = new StreamableHTTPServerTransport({

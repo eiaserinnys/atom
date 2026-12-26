@@ -185,6 +185,8 @@
     "role_viewer": "查看者"
   },
   "agents": {
+    "owner": "所有者 {{name}}",
+    "confirm_delete": "永久删除 {{name}}？密钥将永久失效，卡片和版本将不再关联此密钥。若要保留关联，请停用密钥。",
     "title": "API 密钥管理",
     "desc": "API 密钥仅显示一次，请妥善保存。",
     "create_section": "创建代理",

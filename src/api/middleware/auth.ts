@@ -1,3 +1,4 @@
+import { hasOwnedKey } from "../agent-key-auth.js";
 import { FastifyRequest, FastifyReply } from 'fastify';
 import { resolveAuthMode } from '../auth-mode.js';
 import { isReservedBackendPath } from '../static-dashboard.js';
@@ -54,6 +55,9 @@ export async function authMiddleware(
   if (req.url.startsWith('/api/auth/') || req.url === '/api/version' || req.url.startsWith('/mcp') || req.url.startsWith('/.well-known/') || req.url === '/register' || req.url.startsWith('/api/cards') || req.url.startsWith('/api/tree') || req.url === '/api/health') return;
 
   const mode = resolveAuthMode();
+  if (mode === 'bypass' && await hasOwnedKey(req)) {
+    return reply.code(403).send({ error: "Browser sign-in required" });
+  }
   if (mode === 'bypass') {
     req.jwtUser = { id: 'bypass', email: 'bypass@local', name: 'Bypass Admin', role: 'admin' };
     return;
@@ -61,6 +65,7 @@ export async function authMiddleware(
 
   const token = extractAuthToken(req);
   if (!token) {
+    if (await hasOwnedKey(req)) return reply.code(403).send({ error: "Browser sign-in required" });
     reply.code(401).send({ error: 'Unauthorized' });
     return;
   }

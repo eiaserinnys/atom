@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { Queryable } from "../../db/queryable.js";
-import type { BranchCaller } from "../access/branch-access.js";
+import { cardActorIds, type BranchCaller } from "../access/branch-access.js";
 
 async function ancestors(db: Queryable, parent: string | null, home: string): Promise<string> {
   if (!parent) return "[]";
@@ -51,8 +51,7 @@ export async function recordRevision(db: Queryable, change: Change, caller?: Bra
         $3, $4, $5, $6, $7, updated_at, $8, $9, $10, EXISTS (SELECT 1 FROM branch_grants WHERE node_id = $11)
         ${fields}${metadata}${deleting ? ", card_timestamp" : ""}
      FROM cards WHERE id = $12`,
-    [randomUUID(), change.kind, caller?.subject === "user" ? caller.id : null,
-      caller?.subject === "key" ? caller.id : null, home.node_id,
+    [randomUUID(), change.kind, ...cardActorIds(caller), home.node_id,
       await ancestors(db, home.parent_node_id, home.node_id), move ? await ancestors(db, change.parent, home.node_id) : null,
       deleting ? change.time : new Date().toISOString(), deleting ? change.deletionId : null,
       change.kind === "edit" ? change.revertedToVersion ?? null : null, home.node_id, home.id],

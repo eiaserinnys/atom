@@ -7,6 +7,7 @@ export type Person = {
   access_scope: "all" | "branches"; is_active: boolean; api_managed: boolean;
 };
 export type Key = {
+  owner_user_id: string | null;
   id: string; agent_id: string; name: string | null; scope: "read" | "write";
   access_scope: "all" | "branches"; is_active: boolean; api_managed: boolean;
 };
@@ -17,7 +18,7 @@ export type Grant = {
 
 export async function readState(tx: Queryable) {
   const people = await tx.query<Person>("SELECT id, email, display_name AS name, role, access_scope, is_active, api_managed FROM users ORDER BY id");
-  const keys = await tx.query<Key>("SELECT id, agent_id, display_name AS name, scope, access_scope, is_active, api_managed FROM agents ORDER BY id");
+  const keys = await tx.query<Key>("SELECT id, owner_user_id, agent_id, display_name AS name, scope, access_scope, is_active, api_managed FROM agents ORDER BY id");
   const identities = await tx.query<{ issuer: string; subject: string; user_id: string; confirmed: boolean }>(
       "SELECT issuer, subject, user_id, confirmed FROM user_identities ORDER BY issuer, subject");
   const nodes = await tx.query<{ id: string; parent_node_id: string | null; card_id: string; is_symlink: boolean }>(

@@ -61,7 +61,7 @@ function flags(row: Record<string, unknown>) {
 }
 
 const peopleColumns = "id, email, display_name AS name, role, access_scope, is_active, api_managed";
-const agentColumns = "id, agent_id, display_name AS name, scope, access_scope, is_active, api_managed";
+const agentColumns = "id, owner_user_id, agent_id, display_name AS name, scope, access_scope, is_active, api_managed";
 
 async function mutate<T>(req: FastifyRequest, work: (tx: Queryable) => Promise<{
   value: T; detail: Record<string, unknown>; nodeId?: string; disconnect?: Array<string | undefined>;
@@ -266,13 +266,20 @@ export const adminRoutes: FastifyPluginAsync = async app => {
     return rows.map(flags);
   });
   app.post("/keys", async (req, reply) => {
-    const input = parse(z.object({ agent_id: name, name, scope: keyScope, access_scope: scope }).strict(), req.body);
+    const input = parse(z.object({ agent_id: name, name, scope: keyScope,
+      owner_user_id: id.optional(), access_scope: scope.optional() }).strict(), req.body);
+    if (!!input.owner_user_id === !!input.access_scope) fail(400, "Specify exactly one of owner_user_id and access_scope");
     const { secret, hash } = await agentSecret();
     const value = await mutate(req, async tx => {
+      if (input.owner_user_id) {
+        const owner = await tx.query("SELECT is_active FROM users WHERE id = $1", [input.owner_user_id]);
+        if (!owner.rows[0]) fail(404, "Owner not found");
+        if (!deserializeBoolean(owner.rows[0].is_active)) fail(409, "Owner is inactive");
+      }
       const { rows } = await tx.query(
-        `INSERT INTO agents (id, agent_id, display_name, secret_hash, scope, access_scope, api_managed)
-         VALUES ($1, $2, $3, $4, $5, $6, TRUE) ON CONFLICT (agent_id) DO NOTHING RETURNING ${agentColumns}`,
-        [randomUUID(), input.agent_id, input.name, hash, input.scope, input.access_scope],
+        `INSERT INTO agents (id, agent_id, display_name, secret_hash, scope, access_scope, api_managed, owner_user_id)
+         VALUES ($1, $2, $3, $4, $5, $6, TRUE, $7) ON CONFLICT (agent_id) DO NOTHING RETURNING ${agentColumns}`,
+        [randomUUID(), input.agent_id, input.name, hash, input.scope, input.access_scope ?? "branches", input.owner_user_id ?? null],
       );
       if (!rows[0]) fail(409, "Agent identifier already in use");
       return { value: { ...flags(rows[0]), secret }, detail: { id: rows[0].id, ...input } };
@@ -284,6 +291,9 @@ export const adminRoutes: FastifyPluginAsync = async app => {
     const input = parse(keyPatch, req.body);
     if (!Object.keys(input).length) fail(400, "No changes supplied");
     return mutate(req, async tx => {
+      if (input.access_scope && (await tx.query("SELECT id FROM agents WHERE id = $1 AND owner_user_id IS NOT NULL", [key])).rows.length) {
+        fail(400, "This key inherits its owner's access");
+      }
       const { rows } = await tx.query(
         `UPDATE agents SET display_name = COALESCE($1, display_name), scope = COALESCE($2, scope),
            access_scope = COALESCE($3, access_scope), is_active = COALESCE($4, is_active)

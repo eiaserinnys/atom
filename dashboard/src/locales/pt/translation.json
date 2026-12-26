@@ -148,6 +148,8 @@
     "role_change_confirm": "Alterar o papel de \"{{email}}\" para {{role}}?"
   },
   "agents": {
+    "owner": "Proprietário {{name}}",
+    "confirm_delete": "Excluir {{name}} permanentemente? A chave deixará de funcionar e os cartões e versões perderão os vínculos com ela. Desative a chave para manter os vínculos.",
     "title": "Gestão de chaves de API",
     "desc": "O segredo da API é exibido apenas uma vez. Guarde-o em um lugar seguro.",
     "create_section": "Criar agente",

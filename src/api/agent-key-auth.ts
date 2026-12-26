@@ -104,6 +104,7 @@ export async function agentKeyPreHandler(req: FastifyRequest, reply: FastifyRepl
     const user = payload.id === "bypass" && isAuthBypassEnabled()
       ? {
           id: "bypass",
+          access_scope: "all" as const,
           email: "bypass@local",
           display_name: "Bypass Admin",
           role: "admin" as const,
@@ -114,7 +115,7 @@ export async function agentKeyPreHandler(req: FastifyRequest, reply: FastifyRepl
 
     req.jwtUser = toJwtUser(user, payload);
     req.agentScope = user.role === "admin" || user.role === "editor" ? "write" : "read";
-    if ("access_scope" in user) {
+    if (user.id !== "bypass") {
       req.mutationCaller = { subject: "user", id: user.id, accessScope: user.role === "admin" ? "all" : user.access_scope ?? "all", canWrite: req.agentScope === "write" };
     }
     if (req.mutationCaller?.accessScope === "branches") {
@@ -122,24 +123,38 @@ export async function agentKeyPreHandler(req: FastifyRequest, reply: FastifyRepl
     }
     return;
   }
-  const agent = await agentKeyVerifier.verify(secret);
-  if (!agent) {
-    return reply.code(401).send({ error: "Unauthorized" });
-  }
-  req.agentScope = agent.scope;
-  req.agentId = agent.agent_id;
-  req.mutationCaller = agentCaller(agent);
-  req.branchCaller = agentBranchCaller(agent);
+  const auth = await resolveAgentKey(secret);
+  if (!auth) return reply.code(401).send({ error: "Unauthorized" });
+  req.agentScope = auth.scope;
+  req.agentId = auth.agentId;
+  req.mutationCaller = auth.caller;
+  if (auth.caller.accessScope === "branches") req.branchCaller = auth.caller;
 }
 
 export function agentCaller(agent: Agent) {
+  if (agent.owner_user_id) throw new Error("Owner lookup required");
   return { subject: "key", id: agent.id, accessScope: agent.access_scope ?? "all", canWrite: agent.scope === "write" } as const;
 }
 
-export function agentBranchCaller(agent: Agent) {
-  if (agent.access_scope === "branches") {
-    return { subject: "key", id: agent.id, accessScope: "branches", canWrite: agent.scope === "write" } as const;
-  }
+export async function resolveAgentKey(secret: string) {
+  const agent = await agentKeyVerifier.verify(secret);
+  if (!agent) return null;
+  const agentId = agent.agent_id;
+  if (!agent.owner_user_id) return { agentId, scope: agent.scope, caller: agentCaller(agent) };
+
+  const owner = await findUserById(getDb(), agent.owner_user_id);
+  if (!owner?.is_active) return null;
+  const canWrite = agent.scope === "write" && (owner.role === "admin" || owner.role === "editor");
+  const caller = {
+    subject: "user", id: owner.id, keyId: agent.id, canWrite,
+    accessScope: owner.role === "admin" ? "all" : owner.access_scope ?? "all",
+  } as const;
+  return { agentId, scope: canWrite ? "write" : "read", caller } as const;
+}
+
+export async function hasOwnedKey(req: FastifyRequest) {
+  const secret = req.headers["x-api-key"];
+  return typeof secret === "string" && (await resolveAgentKey(secret))?.caller.subject === "user";
 }
 
 export async function requireAgentWriteScope(req: FastifyRequest, reply: FastifyReply): Promise<unknown> {

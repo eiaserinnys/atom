@@ -19,7 +19,7 @@ const routeRules = {
   admin: [
     "GET /api/config/users", "POST /api/config/users", "PATCH /api/config/users/:id",
     "GET /api/config/oidc-links", "POST /api/config/oidc-links",
-    "POST /api/config/agents", "POST /api/config/agents/:id/reissue", "PATCH /api/config/agents/:id",
+    "POST /api/config/agents", "POST /api/config/agents/:id/reissue", "PATCH /api/config/agents/:id", "DELETE /api/config/agents/:id",
     "GET /api/config/env", "PUT /api/config/env", "POST /api/config/db-test",
     "POST /api/config/migrate-to-pg",
     "GET /api/config/permissions", "GET /api/config/permissions/branches", "POST /api/config/permissions", "GET /api/config/permissions/reach/:nodeId",

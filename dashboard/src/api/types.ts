@@ -11,6 +11,8 @@ export interface User {
 }
 
 export interface Agent {
+  owner_user_id?: string;
+  owner_name?: string;
   id: string;
   agent_id: string;
   display_name: string | null;

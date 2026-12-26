@@ -1,3 +1,4 @@
+import { hasOwnedKey } from "./agent-key-auth.js";
 import type { FastifyRequest, FastifyReply } from "fastify";
 import { getDb } from "../db/client.js";
 import { adminKeyPrefix, authenticateAdminKey } from "../db/queries/admin-keys.js";
@@ -23,6 +24,7 @@ export async function rejectAdminKeyOutsideApi(req: FastifyRequest, reply: Fasti
 export async function requireAdminKey(req: FastifyRequest, reply: FastifyReply) {
   const secret = bearer(req);
   const key = secret && await authenticateAdminKey(getDb(), secret);
+  if (!key && await hasOwnedKey(req)) return reply.code(403).send({ error: "Admin key required" });
   if (!key) return reply.code(401).send({ error: "Admin key required" });
   req.adminKey = key;
 }

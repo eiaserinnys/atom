@@ -23,6 +23,7 @@ export function AgentManagementTab({ currentUserRole, permissionsPage = false, o
     createAgent,
     reissueSecret,
     updateAgent,
+    deleteAgent,
   } = useConfig();
 
   const [newAgentId, setNewAgentId] = useState('');
@@ -88,6 +89,15 @@ export function AgentManagementTab({ currentUserRole, permissionsPage = false, o
         ...prev,
         [id]: describeApiError(e, t),
       }));
+    }
+  };
+
+  const handleDelete = async (id: string, name: string) => {
+    if (!window.confirm(t('agents.confirm_delete', { name }))) return;
+    try {
+      await deleteAgent(id);
+    } catch (error) {
+      setUpdateErrors(prev => ({ ...prev, [id]: describeApiError(error, t) }));
     }
   };
 
@@ -210,6 +220,11 @@ export function AgentManagementTab({ currentUserRole, permissionsPage = false, o
                   {agent.is_active ? t('agents.active') : t('agents.inactive')}
                 </span>
               </div>
+              {agent.owner_user_id && (
+                <span className="text-[13px] text-muted-foreground break-words">
+                  {t('agents.owner', { name: agent.owner_name ?? agent.owner_user_id })}
+                </span>
+              )}
               <div className="flex flex-wrap items-center gap-2">
                 {canManageAgents ? (
                   <>
@@ -223,15 +238,22 @@ export function AgentManagementTab({ currentUserRole, permissionsPage = false, o
                       <option value="read">{t('agents.scope_read')}</option>
                       <option value="write">{t('agents.scope_write')}</option>
                     </select>
-                    <ConfigActionButton tone="secondary" onClick={() => handleReissue(agent.id)}>
-                      {t('agents.reissue')}
-                    </ConfigActionButton>
+                    {!agent.owner_user_id && (
+                      <ConfigActionButton tone="secondary" onClick={() => handleReissue(agent.id)}>
+                        {t('agents.reissue')}
+                      </ConfigActionButton>
+                    )}
                     <ConfigActionButton
                       tone="secondary"
                       onClick={() => { void handleUpdate(agent.id, { is_active: !agent.is_active }); }}
                     >
                       {agent.is_active ? t('agents.deactivate') : t('agents.activate')}
                     </ConfigActionButton>
+                    {agent.owner_user_id && (
+                      <ConfigActionButton tone="danger" onClick={() => { void handleDelete(agent.id, agent.agent_id); }}>
+                        {t('common.delete')}
+                      </ConfigActionButton>
+                    )}
                   </>
                 ) : (
                   <span className="text-[13px] text-muted-foreground">
