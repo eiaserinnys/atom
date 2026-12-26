@@ -1,4 +1,6 @@
 // @vitest-environment jsdom
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { EraseVersions } from '../CardDetail/EraseVersions';
 import { act, type ReactNode } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import i18next from 'i18next';
@@ -37,6 +39,29 @@ describe('DeleteConfirmModal wording follows the preview', () => {
   }
 
   const sentence = (key: 'body_node' | 'body_link') => english.delete_modal[key].replace('{{name}}', 'Card');
+  test.each([true, false])('409 replaces erase with refresh (deleted=%s)', async deleted => {
+    const client = new QueryClient();
+    const refresh = vi.spyOn(client, 'invalidateQueries');
+    const request = vi.fn().mockResolvedValue(new Response('{"code":"CARD_STATE_CHANGED"}', { status: 409 }));
+    vi.stubGlobal('fetch', request);
+    await renderModal(<QueryClientProvider client={client}>
+      <EraseVersions id="one" title="Card" deleted={deleted} />
+    </QueryClientProvider>);
+    const confirm = () => container.querySelectorAll('button')[2];
+    await act(async () => container.querySelector('button')!.click());
+    await act(async () => {
+      confirm().click();
+      await vi.waitFor(() => expect(request).toHaveBeenCalledOnce());
+    });
+    expect(JSON.parse(request.mock.calls[0][1].body)).toEqual({ confirm: true, deleted });
+    expect(container.querySelector('[role="alert"]')?.textContent).toBe(english.deleted.eraseConflict);
+    expect(confirm().textContent).toBe(english.card.refresh);
+    await act(async () => confirm().click());
+    expect(refresh).toHaveBeenCalledOnce();
+    expect(request).toHaveBeenCalledOnce();
+    expect(container.querySelector('[role="dialog"]')).toBeNull();
+  });
+
 
   const permanent = (total: number, links = 0) =>
     (links > 0 ? english.delete_modal.cards_permanent_links : english.delete_modal.cards_permanent)

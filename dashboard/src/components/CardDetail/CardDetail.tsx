@@ -54,7 +54,7 @@ export function CardDetail({ nodeId, verdict }: CardDetailProps) {
 
   const sample = verdict?.sample;
 
-  const { data: node, isLoading, isError } = useQuery<TreeNodeData>({
+  const { data: node, isLoading, isError, refetch } = useQuery<TreeNodeData>({
     queryKey: nodeQueryKey(nodeId),
     queryFn: () => api.getNode(nodeId!),
     enabled: !!nodeId && !sample,
@@ -257,7 +257,9 @@ export function CardDetail({ nodeId, verdict }: CardDetailProps) {
               onSaveContent={() => { clearSaveError('content'); void saveContent(card.id, contentDraft); }}
               onCancelContent={() => { clearSaveError('content'); updateDraft(current => ({ ...current, editingContent: false, editBaseVersion: current.editingTitle ? current.editBaseVersion : null, versionConflict: current.editingTitle && current.versionConflict })); }}
             />
-            {node.access_level === 'write' && <Versions key={card.id} id={card.id} current={card.version}
+            {node.access_level === 'write' && <Versions title={card.title} key={card.id} id={card.id} current={card.version}
+              onEraseRefresh={() => { void refetch(); }}
+              refreshCurrent={async () => (await refetch({ throwOnError: true })).data!.card.version}
               busy={saving || editingTitle || editingContent} />}
             <CardMetadata
               card={card}

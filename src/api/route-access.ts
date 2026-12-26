@@ -17,6 +17,7 @@ const routeRules = {
   account: ["POST /api/auth/password"],
   editor: ["GET /api/config/agents", "GET /api/config/db-info"],
   admin: [
+    "POST /cards/:id/versions/erase",
     "GET /api/config/users", "POST /api/config/users", "PATCH /api/config/users/:id",
     "GET /api/config/oidc-links", "POST /api/config/oidc-links",
     "POST /api/config/agents", "POST /api/config/agents/:id/reissue", "PATCH /api/config/agents/:id", "DELETE /api/config/agents/:id",
@@ -51,6 +52,7 @@ const routeRules = {
     "GET /api/unfurl/adapters",
   ],
   createAtParent: ["POST /cards", "POST /api/cards"],
+  deletedCardWrite: ["GET /cards/deleted", "POST /cards/:id/restore"],
   versions: ["", "/api"].flatMap(prefix => {
     const path = prefix + "/cards/:id/versions";
     return [`GET ${path}`, `GET ${path}/:version`, `GET ${path}/:left/compare/:right`,

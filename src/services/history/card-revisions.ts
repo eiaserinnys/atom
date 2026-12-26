@@ -20,6 +20,8 @@ async function ancestors(db: Queryable, parent: string | null, home: string): Pr
 
 type Change =
   | { kind: "create"; cardId: string }
+  | { kind: "restore"; cardId: string; deletionId: string }
+  | { kind: "erase"; cardId: string }
   | { kind: "edit"; cardId: string; expectedVersion?: number; revertedToVersion?: number }
   | { kind: "delete"; cardId: string; deletionId: string; time: string }
   | { kind: "move"; nodeId: string; parent: string | null };
@@ -53,7 +55,7 @@ export async function recordRevision(db: Queryable, change: Change, caller?: Bra
      FROM cards WHERE id = $12`,
     [randomUUID(), change.kind, ...cardActorIds(caller), home.node_id,
       await ancestors(db, home.parent_node_id, home.node_id), move ? await ancestors(db, change.parent, home.node_id) : null,
-      deleting ? change.time : new Date().toISOString(), deleting ? change.deletionId : null,
+      deleting ? change.time : new Date().toISOString(), deleting || change.kind === "restore" ? change.deletionId : null,
       change.kind === "edit" ? change.revertedToVersion ?? null : null, home.node_id, home.id],
   );
 }

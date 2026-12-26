@@ -1,4 +1,25 @@
 {
+  "deleted": {
+    "title": "Gelöschte Karten",
+    "find": "Nach Titel suchen",
+    "empty": "Keine gelöschten Karten gefunden.",
+    "hint": "Karten können bis zu 30 Tage einzeln wiederhergestellt werden. Links und Unterkarten bleiben gelöscht.",
+    "bring": "Wiederherstellen",
+    "choose": "Ort wählen",
+    "root": "Oberste Ebene",
+    "missing": "Die übergeordnete Karte fehlt. Wählen Sie einen neuen Ort.",
+    "warning": "Eine Zugriffsregel wurde entfernt. Nach der Wiederherstellung können andere diese Karte und frühere Versionen sehen.",
+    "eraseButton": "Versionen löschen",
+    "eraseConflict": "Die Karte wurde inzwischen gelöscht oder wiederhergestellt. Keine Version wurde gelöscht. Zum Prüfen bitte aktualisieren.",
+    "eraseGone": "Alle gespeicherten Versionen von „{{title}}“ endgültig löschen? Die Karte lässt sich danach nicht mehr wiederherstellen.",
+    "eraseLive": "Alle gespeicherten Versionen von „{{title}}“ endgültig löschen? Der aktuelle Text bleibt erhalten.",
+    "delete": "Gelöscht",
+    "restore": "Karte wiederhergestellt",
+    "erase": "Versionen gelöscht",
+    "prev": "Zurück",
+    "next": "Weiter",
+    "error": "Anfrage fehlgeschlagen."
+  },
   "history": {
     "person_or_key": "Person oder Schlüssel",
     "all_people_and_keys": "Alle Personen und Schlüssel",

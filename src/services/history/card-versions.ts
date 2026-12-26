@@ -32,7 +32,7 @@ export function cardVersions(id: string, caller?: BranchCaller) {
         COALESCE(u.display_name, u.email) AS person, COALESCE(a.display_name, a.agent_id) AS key_name
        FROM card_revisions r LEFT JOIN users u ON u.id = r.actor_user_id
        LEFT JOIN agents a ON a.id = r.actor_key_id
-       WHERE r.card_id = $1 AND r.created_at >= $2 AND r.kind <> 'delete' ORDER BY r.seq DESC`,
+       WHERE r.card_id = $1 AND r.created_at >= $2 ORDER BY r.seq DESC`,
       [id, revisionCutoff(new Date())]);
     const allowed = [];
     const paths = new Map<string, boolean>();

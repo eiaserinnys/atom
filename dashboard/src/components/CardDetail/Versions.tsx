@@ -1,3 +1,4 @@
+import { EraseVersions } from './EraseVersions';
 import { useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
@@ -29,12 +30,17 @@ function Changes({ data }: { data: Comparison }) {
   ));
 }
 
-export function Versions({ id, current, busy }: { id: string; current: number; busy: boolean }) {
+export function Versions({ id, title, current, busy, refreshCurrent, onEraseRefresh }: {
+  id: string; title?: string; current: number; busy: boolean; refreshCurrent: () => Promise<number>;
+  onEraseRefresh?: () => void;
+}) {
   const { t } = useTranslation();
   const client = useQueryClient();
   const [left, setLeft] = useState<number>();
   const [right, setRight] = useState(current);
+  const [expected, setExpected] = useState(current);
   const toggle = useRef<HTMLButtonElement>(null);
+  const compareWith = useRef<HTMLSelectElement>(null);
   const [open, setOpen] = useState(false);
   const history = useQuery({ queryKey: ['versions', id, current], queryFn: () => versionsApi.list(id), retry: false });
   const comparison = useQuery({
@@ -43,7 +49,7 @@ export function Versions({ id, current, busy }: { id: string; current: number; b
   });
   const change = useMutation({
     mutationFn: (which: string | number) => typeof which === 'number'
-      ? versionsApi.restore(id, which, current) : versionsApi.moveBack(id, which),
+      ? versionsApi.restore(id, which, expected) : versionsApi.moveBack(id, which),
     onSuccess: async (_, which) => {
       if (typeof which === 'number') {
         setLeft(undefined);
@@ -52,12 +58,27 @@ export function Versions({ id, current, busy }: { id: string; current: number; b
       await client.invalidateQueries();
     },
   });
+  const refresh = useMutation({
+    mutationFn: async () => {
+      if (change.error instanceof VersionConflictError) return refreshCurrent();
+      await client.invalidateQueries();
+    },
+    onSuccess: version => {
+      if (version !== undefined) {
+        // The card can advance again between the conflict and the reload.
+        setRight(version);
+        setExpected(version);
+      }
+      change.reset();
+      (compareWith.current ?? toggle.current)?.focus();
+    },
+  });
   if (history.error instanceof ApiError && history.error.status === 403) return null;
   const writer = (who: Writer) => [who.person, who.key_name && t('versions.key', { name: who.key_name })]
     .filter(Boolean).join(' · ') || t('versions.unknown');
   const data = history.data;
-  const choices = [current, ...(data?.items ?? []).filter(row => row.kind === 'edit').map(row => row.version)];
-  const disabled = busy || change.isPending;
+  const choices = [...new Set([current, ...(left ? [left, right] : []), ...(data?.items ?? []).filter(row => row.kind === 'edit').map(row => row.version)])];
+  const disabled = busy || change.isPending || refresh.isPending;
   return <section className="space-y-2 text-sm break-words">
     {data && <p className="text-muted-foreground">{t('versions.editor')} · {writer(data.editor)}</p>}
     <button ref={toggle} type="button" className={button} aria-expanded={open} onClick={() => setOpen(!open)}>
@@ -67,7 +88,7 @@ export function Versions({ id, current, busy }: { id: string; current: number; b
       {history.isPending && <Spinner label={t('common.loading')} />}
       {(history.isError || comparison.isError || change.isError) && <p role="alert">
         {change.error instanceof VersionConflictError ? t('versions.conflict') : t('versions.error')}{' '}
-        <button className={button} onClick={() => { change.reset(); void client.invalidateQueries(); }}>{t('card.refresh')}</button>
+        <button className={button} disabled={refresh.isPending} onClick={() => refresh.mutate()}>{t('card.refresh')}</button>
       </p>}
       {data?.hidden && <p>{t('versions.hidden')}</p>}
       {data && !data.items.length && <p>{t('versions.empty')}</p>}
@@ -75,8 +96,12 @@ export function Versions({ id, current, busy }: { id: string; current: number; b
         <div className="flex flex-wrap items-center gap-2">
           {[left, right].map((value, i) => <label key={i}>
             {t(i ? 'versions.with' : 'versions.compare')}{' '}
-            <select className="bg-background border border-border p-1" value={value}
-              onChange={event => (i ? setRight : setLeft)(Number(event.target.value))}>
+            <select ref={i ? compareWith : undefined} className="bg-background border border-border p-1" value={value}
+              onChange={event => {
+                const version = Number(event.target.value);
+                (i ? setRight : setLeft)(version);
+                if (version === current) { setExpected(current); change.reset(); }
+              }}>
               {choices.map(n => <option key={n} value={n}>v{n}{n === current ? ' · ' + t('versions.current') : ''}</option>)}
             </select>
           </label>)}
@@ -92,11 +117,12 @@ export function Versions({ id, current, busy }: { id: string; current: number; b
         {data?.items.map(row => <li key={row.id} className="py-2 space-y-1">
           <div className="font-medium">{row.restored
             ? t(row.reverted_to_version ? 'versions.restored' : 'versions.earlier', { version: row.reverted_to_version })
+            : ['delete', 'restore', 'erase'].includes(row.kind) ? t('deleted.' + row.kind)
             : t('versions.' + row.kind, { version: row.kind === 'edit' ? row.version + 1 : row.version })}</div>
           <div className="text-muted-foreground">{writer(row)} · <time dateTime={row.created_at}>
             {new Date(row.created_at).toLocaleString()}</time></div>
           {row.kind === 'edit' && <button className={button} onClick={() => {
-            setLeft(row.version); setRight(current);
+            setLeft(row.version); setRight(current); setExpected(current); change.reset();
             toggle.current?.focus();
           }}>{t('versions.view', { version: row.version })}</button>}
           {row.kind === 'move' && <p>{row.from ?? '—'} → {row.to ?? '—'}</p>}
@@ -104,6 +130,8 @@ export function Versions({ id, current, busy }: { id: string; current: number; b
             onClick={() => change.mutate(row.id)}>{t('versions.back')}</button>}
         </li>)}
       </ol>
+      {data?.canErase && title && <EraseVersions onRefresh={onEraseRefresh} id={id} title={title} disabled={disabled}
+        onErased={() => { setLeft(undefined); toggle.current?.focus(); }} />}
     </div>}
   </section>;
 }

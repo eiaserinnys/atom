@@ -11,6 +11,7 @@ export type ServiceErrorCode =
   | "PARENT_NOT_FOUND"
   | "INVALID_ID"
   | "INVALID_INPUT"
+  | "CARD_STATE_CHANGED"
   | "VERSION_CONFLICT"
   | "WRITE_ACCESS_REQUIRED";
 

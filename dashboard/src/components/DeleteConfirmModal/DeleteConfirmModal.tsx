@@ -13,11 +13,13 @@ export type DeletePreviewState =
 
 interface DeleteConfirmModalProps {
   title: string;
+  eraseHistory?: string;
   isSymlink?: boolean;
   preview?: DeletePreviewState;
   onConfirm: () => void;
   onClose: () => void;
   isLoading?: boolean;
+  refreshOnly?: boolean;
   errorMessage?: string;
 }
 
@@ -54,11 +56,13 @@ function renderPermanentNotice(preview: DeletePreviewState | undefined, isSymlin
 
 export function DeleteConfirmModal({
   title,
+  eraseHistory,
   isSymlink = false,
   preview,
   onConfirm,
   onClose,
   isLoading = false,
+  refreshOnly,
   errorMessage,
 }: DeleteConfirmModalProps) {
   const { t } = useTranslation();
@@ -82,13 +86,13 @@ export function DeleteConfirmModal({
         aria-labelledby={titleId}
         className="bg-card border border-border rounded-none shadow-card w-full max-w-sm mx-4 p-6 flex flex-col gap-4 [&:lang(ko)]:break-keep [overflow-wrap:anywhere]"
       >
-        <h2 id={titleId} className="text-base font-semibold text-foreground">{t(isSymlink ? 'delete_modal.title_link' : 'delete_modal.title_node')}</h2>
+        <h2 id={titleId} className="text-base font-semibold text-foreground">{eraseHistory ? t('deleted.eraseButton') : t(isSymlink ? 'delete_modal.title_link' : 'delete_modal.title_node')}</h2>
 
-        <div className="text-sm text-foreground">
-          {t(isSymlink ? 'delete_modal.body_link' : 'delete_modal.body_node', { name: title })}
+        <div role={refreshOnly ? "alert" : undefined} className="text-sm text-foreground">
+          {eraseHistory ?? t(isSymlink ? 'delete_modal.body_link' : 'delete_modal.body_node', { name: title })}
         </div>
 
-        {notice}
+        {!eraseHistory && notice}
 
         {errorMessage && (
           <div className="text-[13px] text-node-error">{errorMessage}</div>
@@ -106,9 +110,9 @@ export function DeleteConfirmModal({
           <button
             onClick={onConfirm}
             disabled={isLoading || isChecking || preview?.status === 'forbidden'}
-            className="px-3 py-1.5 text-sm bg-node-error hover:opacity-90 text-primary-foreground rounded-none transition-colors disabled:opacity-40 disabled:cursor-not-allowed inline-flex items-center gap-1.5"
+            className={`px-3 py-1.5 text-sm ${refreshOnly ? "bg-primary" : "bg-node-error"} hover:opacity-90 text-primary-foreground rounded-none transition-colors disabled:opacity-40 disabled:cursor-not-allowed inline-flex items-center gap-1.5`}
           >
-            {isLoading && <Spinner size="sm" />}{t('delete_modal.confirm_btn')}
+            {isLoading && <Spinner size="sm" />}{t(refreshOnly ? 'card.refresh' : eraseHistory ? 'deleted.eraseButton' : 'delete_modal.confirm_btn')}
           </button>
         </div>
       </div>

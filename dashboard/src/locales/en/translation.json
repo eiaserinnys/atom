@@ -1,4 +1,25 @@
 {
+  "deleted": {
+    "title": "Deleted cards",
+    "find": "Search by title",
+    "empty": "No deleted cards found.",
+    "hint": "You can bring back one card at a time for up to 30 days. Links and child cards stay deleted.",
+    "bring": "Bring back",
+    "choose": "Choose location",
+    "root": "Top level",
+    "missing": "The original parent is gone. Choose a new location.",
+    "warning": "An access rule was removed. Restoring here can give others access to this card and its earlier versions.",
+    "eraseButton": "Erase versions",
+    "eraseConflict": "This card was deleted or restored after you opened this dialog. No versions were erased. Refresh to check its current state.",
+    "eraseGone": "Permanently erase all saved versions of “{{title}}”? The card cannot be brought back afterwards.",
+    "eraseLive": "Permanently erase all saved versions of “{{title}}”? The current text stays.",
+    "delete": "Deleted",
+    "restore": "Card restored",
+    "erase": "Saved versions erased",
+    "prev": "Previous",
+    "next": "Next",
+    "error": "Could not complete the request."
+  },
   "versions": {
     "titlePanel": "Versions",
     "editor": "Last edited by",

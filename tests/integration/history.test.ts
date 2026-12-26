@@ -123,6 +123,18 @@ describe.each(["postgres", "sqlite"] as const)("Atom history on %s", backend => 
             await step("delete_node", "DELETE", "/tree/" + link.id, { node_id: link.id }, 204);
             await step("batch_op", "POST", "/batch", { updates: [{ card_id: card.id, content: "another secret" }] });
             await step("delete_card", "DELETE", "/cards/" + card.id, { card_id: card.id }, 204);
+            if (transport === "REST") {
+              await step("restore_card", "POST", "/cards/" + card.id + "/restore", {});
+              await step("delete_card", "DELETE", "/cards/" + card.id, {}, 204);
+              await step("erase_versions", "POST", "/cards/" + card.id + "/versions/erase", { confirm: true, deleted: true });
+              const filter = "?kind=change&node=" + card.node_id;
+              const entries = (await rest("GET", "/api/config/history" + filter)).json().entries;
+              const csv = (await rest("GET", "/api/config/history.csv" + filter)).body;
+              for (const action of ["restore_card", "erase_versions"]) {
+                expect(entries).toContainEqual(expect.objectContaining({ action, node_id: card.node_id }));
+                expect(csv).toContain(action);
+              }
+            }
           }
 
           expect((await rest("POST", "/api/config/permissions", { action: "createGroup", name: "Staff" })).statusCode).toBe(204);

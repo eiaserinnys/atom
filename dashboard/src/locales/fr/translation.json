@@ -1,4 +1,25 @@
 {
+  "deleted": {
+    "title": "Cartes supprimées",
+    "find": "Rechercher par titre",
+    "empty": "Aucune carte supprimée trouvée.",
+    "hint": "Restaurez une carte à la fois pendant 30 jours au maximum. Les liens et les cartes enfants restent supprimés.",
+    "bring": "Restaurer",
+    "choose": "Choisir un emplacement",
+    "root": "Racine",
+    "missing": "La carte parente a disparu. Choisissez un nouvel emplacement.",
+    "warning": "Une règle d’accès a été supprimée. Restaurer ici peut donner accès à la carte et à ses anciennes versions à d’autres personnes.",
+    "eraseButton": "Effacer les versions",
+    "eraseConflict": "La carte a été supprimée ou restaurée entre-temps. Aucune version effacée. Actualisez pour vérifier son état.",
+    "eraseGone": "Effacer définitivement les versions enregistrées de « {{title}} » ? La carte ne pourra plus être restaurée.",
+    "eraseLive": "Effacer définitivement les versions enregistrées de « {{title}} » ? Le texte actuel sera conservé.",
+    "delete": "Supprimée",
+    "restore": "Carte restaurée",
+    "erase": "Versions effacées",
+    "prev": "Précédent",
+    "next": "Suivant",
+    "error": "La demande a échoué."
+  },
   "history": {
     "person_or_key": "Personne ou clé",
     "all_people_and_keys": "Toutes les personnes et clés",
