@@ -3,6 +3,7 @@ import type { Queryable } from "../../db/adapter.js";
 export type BranchCaller = {
   subject: "user" | "key";
   id: string;
+  keyId?: string;
   accessScope: "all" | "branches";
   canWrite: boolean;
 };

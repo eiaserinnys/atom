@@ -148,6 +148,8 @@
     "role_change_confirm": "Changer le rôle de \"{{email}}\" en {{role}} ?"
   },
   "agents": {
+    "owner": "Propriétaire {{name}}",
+    "confirm_delete": "Supprimer définitivement {{name}} ? La clé cessera de fonctionner et les cartes et versions perdront leurs liens avec elle. Désactivez-la pour conserver ces liens.",
     "title": "Gestion des clés API",
     "desc": "Le secret API n'est affiché qu'une seule fois. Conservez-le en lieu sûr.",
     "create_section": "Créer un agent",

@@ -78,7 +78,7 @@ export async function decideMoveRequest(
   decision: "approved" | "rejected" | "cancelled",
   caller: BranchCaller,
 ) {
-  if (decision !== "cancelled" && caller.subject !== "user") {
+  if (decision !== "cancelled" && (caller.subject !== "user" || caller.keyId)) {
     throw new ServiceError(403, "WRITE_ACCESS_REQUIRED", "Only signed-in people can decide move requests");
   }
   const database = getDb();
@@ -174,7 +174,7 @@ export async function listMoveRequests(caller: BranchCaller) {
   for (const { branch_snapshot, ...request } of await selectMoveRequests(db, caller.subject, caller.id)) {
     const canCancel = request.requester_kind === caller.subject && request.requester_id === caller.id;
     const destination = await selectNodeById(db, request.destination_node_id);
-    const canDecide = caller.subject === "user" && caller.canWrite && destination !== null
+    const canDecide = !caller.keyId && caller.subject === "user" && caller.canWrite && destination !== null
       && await nodeAccessLevel(db, caller, destination.id) === "write";
     if (!canCancel && !canDecide) continue;
     const canDecidePending = canDecide && !canCancel && request.status === "pending";

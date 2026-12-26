@@ -3,6 +3,8 @@ import { deserializeBoolean } from '../utils.js';
 import type { AgentScope } from '../../shared/types.js';
 
 export interface Agent {
+  owner_user_id?: string;
+  owner_name?: string;
   access_scope?: 'all' | 'branches';
   id: string;
   agent_id: string;
@@ -16,6 +18,8 @@ export interface Agent {
 
 function rowToAgent(row: Record<string, unknown>): Agent {
   return {
+    ...(row["owner_user_id"] ? { owner_user_id: String(row["owner_user_id"]) } : {}),
+    ...(row["owner_name"] ? { owner_name: String(row["owner_name"]) } : {}),
     id: row["id"] as string,
     agent_id: row["agent_id"] as string,
     secret_hash: row["secret_hash"] as string,
@@ -45,7 +49,8 @@ export async function insertAgent(
 
 export async function listAgents(db: Queryable): Promise<Agent[]> {
   const result = await db.query(
-    `SELECT * FROM agents ORDER BY created_at ASC`
+    `SELECT a.*, COALESCE(NULLIF(u.display_name, ''), u.email) AS owner_name
+     FROM agents a LEFT JOIN users u ON u.id = a.owner_user_id ORDER BY a.created_at ASC`
   );
   return result.rows.map(rowToAgent);
 }

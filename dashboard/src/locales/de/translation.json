@@ -148,6 +148,8 @@
     "role_change_confirm": "Rolle von \"{{email}}\" zu {{role}} ändern?"
   },
   "agents": {
+    "owner": "Inhaber {{name}}",
+    "confirm_delete": "{{name}} endgültig löschen? Der Schlüssel wird unbrauchbar und Karten und Versionen verlieren ihre Verknüpfung damit. Deaktivieren erhält die Verknüpfungen.",
     "title": "API-Schlüsselverwaltung",
     "desc": "Das API-Secret wird nur einmal angezeigt. Bewahren Sie es sicher auf.",
     "create_section": "Agent erstellen",

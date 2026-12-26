@@ -62,10 +62,15 @@ export function useConfig() {
   const updateAgent = useCallback(
     async (id: string, body: { is_active?: boolean; scope?: AgentScope }) => {
       const updated = await configApi.updateAgent(id, body);
-      setAgents(current => current.map(agent => agent.id === id ? updated : agent));
+      setAgents(current => current.map(agent => agent.id === id ? { ...agent, ...updated } : agent));
     },
     []
   );
+
+  const deleteAgent = useCallback(async (id: string) => {
+    await configApi.deleteAgent(id);
+    setAgents(current => current.filter(agent => agent.id !== id));
+  }, []);
 
   const clearSecret = useCallback(() => setLastCreatedSecret(null), []);
 
@@ -82,5 +87,6 @@ export function useConfig() {
     createAgent,
     reissueSecret,
     updateAgent,
+    deleteAgent,
   };
 }

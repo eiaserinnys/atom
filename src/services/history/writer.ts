@@ -6,7 +6,7 @@ export interface HistoryEvent {
   kind: "change" | "permission" | "sign_in" | "refused" | "read";
   action: string;
   result: "ok" | "denied";
-  caller?: Pick<BranchCaller, "subject" | "id"> | { subject: "admin_key"; id: string; name: string };
+  caller?: Pick<BranchCaller, "subject" | "id" | "keyId"> | { subject: "admin_key"; id: string; name: string };
   nodeId?: string | null;
   cardId?: string;
   occurredAt?: string;
@@ -26,14 +26,15 @@ export async function insertHistory(db: Queryable, entries: HistoryEvent[]): Pro
   if (!entries.length) return;
   const values: unknown[] = [];
   const rows = entries.map(({ occurredAt, kind, action, result, caller, nodeId, cardId, detail }) => {
+    const keyId = caller?.subject === "user" ? caller.keyId ?? null : caller?.id ?? null;
     const row = [randomUUID(), occurredAt ?? new Date().toISOString(), kind, action, result,
-      caller?.subject === "user" ? caller.id : null, caller?.subject === "key" || caller?.subject === "admin_key" ? caller.id : null, nodeId ?? null];
+      caller?.subject === "user" ? caller.id : null, keyId, nodeId ?? null];
     const placeholders = row.map(value => "$" + values.push(value));
     const card = "$" + values.push(cardId ?? null);
     const user = "$" + values.push(caller?.subject === "user" ? caller.id : null);
     const keyName = caller?.subject === "admin_key"
       ? "$" + values.push(caller.name)
-      : `(SELECT COALESCE(display_name, agent_id) FROM agents WHERE id = $${values.push(caller?.subject === "key" ? caller.id : null)})`;
+      : `(SELECT COALESCE(display_name, agent_id) FROM agents WHERE id = $${values.push(keyId)})`;
     placeholders[7] = `COALESCE(${placeholders[7]}, (SELECT id FROM tree_nodes WHERE card_id = ${card} AND is_symlink = FALSE LIMIT 1))`;
     placeholders.push(`(SELECT COALESCE(display_name, email) FROM users WHERE id = ${user})`,
       keyName);
@@ -93,7 +94,7 @@ export function createHistoryQueue(db: DatabaseAdapter, days: number, onError: (
             ? Object.fromEntries(Object.keys(value).sort().map(key => [key, value[key]]))
             : value);
         const inputHash = createHash("sha256").update(normalized).digest("hex");
-        const key = JSON.stringify([event.caller?.subject, event.caller?.id, event.action, event.nodeId, event.cardId, inputHash]);
+        const key = JSON.stringify([event.caller?.subject, event.caller?.id, event.caller?.subject === "user" && event.caller.keyId, event.action, event.nodeId, event.cardId, inputHash]);
         const seen = reads.get(key);
         if (seen !== undefined && now - seen < READ_WINDOW_MS) return;
         reads.set(key, now);

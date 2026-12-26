@@ -85,6 +85,23 @@ describe.each(["postgres", "sqlite"] as const)("permission apply on %s", backend
     }
   }
 
+  test("sync preserves omitted owner-bound keys and rejects named ones atomically", () => fixture(async ({ db, post }) => {
+    const owner = await ensurePasswordAdminUser(db);
+    const key = await post("/keys", { agent_id: keyDescription.agent_id, name: "Owned", scope: "write", owner_user_id: owner.id }, 201);
+    expect(key).toMatchObject({ owner_user_id: owner.id, access_scope: "branches" });
+    const input = { people: [admin], keys: [] };
+    const preview = await post("/permissions/preview", input);
+    await post("/permissions/apply", { ...input, fingerprint: preview.fingerprint });
+    const before = await readState(db);
+    expect(before.keys).toContainEqual(expect.objectContaining({ id: key.id, is_active: true, owner_user_id: owner.id }));
+    const invalid = { people: [{ ...admin, name: "Changed" }], keys: [keyDescription] };
+    for (const route of ["preview", "apply"]) {
+      const error = await post("/permissions/" + route, route === "preview" ? invalid : { ...invalid, fingerprint: preview.fingerprint }, 400);
+      expect(JSON.stringify(error)).toMatch(/inherit access/);
+    }
+    expect(await readState(db)).toEqual(before);
+  }));
+
   test("reports the reserved local owner while syncing the rest of the description", () => fixture(async ({ db, post }) => {
     const owner = await ensurePasswordAdminUser(db);
     const local = { ...admin, email: "owner@local", subject: "local-owner", take_over: true };

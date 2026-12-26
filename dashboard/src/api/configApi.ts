@@ -1,4 +1,4 @@
-import { request } from './request';
+import { request, requestVoid } from './request';
 import type { Agent, AgentScope, User, UserRole } from './types';
 import type { OpenAIConfigResponse } from '../../../src/shared/embeddings';
 
@@ -32,6 +32,10 @@ export const configApi = {
 
   reissueSecret(id: string): Promise<{ secret: string }> {
     return request(`/api/config/agents/${id}/reissue`, { method: 'POST' });
+  },
+
+  deleteAgent(id: string): Promise<void> {
+    return requestVoid(`/api/config/agents/${id}`, { method: "DELETE" });
   },
 
   updateAgent(id: string, body: { is_active?: boolean; scope?: AgentScope }): Promise<Agent> {

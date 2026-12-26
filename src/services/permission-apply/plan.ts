@@ -77,6 +77,7 @@ export async function planPermissions(tx: Queryable, state: State, input: Descri
 
   for (const row of input.keys) {
     const current = state.keys.find(key => key.agent_id === row.agent_id);
+    if (current?.owner_user_id) fail(400, "Owner-bound keys inherit access and cannot appear in keys[]");
     if (!current?.api_managed) {
       problems.push({ problem: current ? "key_managed_manually" : "key_not_found", agent_id: row.agent_id });
       continue;
@@ -90,7 +91,7 @@ export async function planPermissions(tx: Queryable, state: State, input: Descri
     if (row.api_managed && !describedPeople.has(id)) people.set(id, { ...row, is_active: false });
   }
   for (const [id, row] of keys) {
-    if (row.api_managed && !describedKeys.has(id)) keys.set(id, { ...row, is_active: false, access_scope: "branches" });
+    if (!row.owner_user_id && row.api_managed && !describedKeys.has(id)) keys.set(id, { ...row, is_active: false, access_scope: "branches" });
   }
 
   return { people, keys, describedPeople, describedKeys, links, adopted, api, problems,
