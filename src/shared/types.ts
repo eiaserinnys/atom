@@ -316,6 +316,10 @@ export type AtomEvent =
 
 export type UserRole = 'admin' | 'editor' | 'viewer';
 export type AgentScope = 'read' | 'write';
+/** Existing keys have no owner. Deleting an owner removes their keys. */
+export interface AgentOwnership {
+  owner_user_id: string | null;
+}
 
 declare module 'fastify' {
   interface FastifyRequest {
