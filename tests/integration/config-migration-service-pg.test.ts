@@ -39,6 +39,33 @@ afterEach(() => {
   fs.rmSync(temp, { recursive: true, force: true });
 });
 
+it("preserves SQLite timestamps in a non-UTC PostgreSQL session", async () => {
+  const source = new Database(sqlitePath);
+  try {
+    source.prepare("UPDATE cards SET card_timestamp = ?, updated_at = ? WHERE id = ?")
+      .run("2026-05-24 00:09:00", "2026-05-24T05:40:00+05:30", cardId);
+  } finally {
+    source.close();
+  }
+
+  const pg = getIntegrationTestPool();
+  await pg.query("SET TIME ZONE 'Asia/Seoul'");
+  try {
+    expect(await migrate()).toEqual({ ok: true });
+    const result = await pg.query(
+      "SELECT card_timestamp, updated_at, current_setting('TimeZone') AS timezone FROM cards WHERE id = $1",
+      [cardId]
+    );
+    expect(result.rows).toEqual([{
+      card_timestamp: new Date("2026-05-24T00:09:00Z"),
+      updated_at: new Date("2026-05-24T00:10:00Z"),
+      timezone: "Asia/Seoul",
+    }]);
+  } finally {
+    await pg.query("RESET TIME ZONE");
+  }
+});
+
 function migrate() {
   const deps = {
     db: getIntegrationTestPool(),
