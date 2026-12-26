@@ -142,6 +142,22 @@ describe('CardDetail edit version tracking', () => {
     expect(container.textContent).not.toContain('Original body');
   });
 
+  test('switching cached writable cards leaves one version panel', async () => {
+    currentNode = { ...currentNode, access_level: 'write' };
+    queryClient.setQueryData(nodeQueryKey('node-1'), currentNode);
+    cacheSecondCard();
+    for (const cardId of ['card-1', 'card-2']) {
+      queryClient.setQueryData(['versions', cardId, 1], { items: [], editor: {}, canErase: true });
+    }
+
+    for (const nodeId of ['node-1', 'node-2', 'node-1', 'node-2']) {
+      await select(nodeId);
+      const panels = [...container.querySelectorAll('button')]
+        .filter(button => button.textContent === english.versions.titlePanel);
+      expect(panels).toHaveLength(1);
+    }
+  });
+
   test('saving the title leaves the body reason intact through a switch to a closed editor', async () => {
     cacheSecondCard();
     click(container.querySelector(`[aria-label="${english.card.edit_title}"]`)!);
