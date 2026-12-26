@@ -23,7 +23,7 @@ interface DeleteConfirmModalProps {
   errorMessage?: string;
 }
 
-function renderPermanentNotice(preview: DeletePreviewState | undefined, isSymlink: boolean, t: TFunction) {
+function renderDeletionNotice(preview: DeletePreviewState | undefined, isSymlink: boolean, t: TFunction) {
   if (preview?.status === 'forbidden') {
     return <p role="alert" className="text-[13px] text-node-error">{t('delete_modal.write_required')}</p>;
   }
@@ -46,7 +46,7 @@ function renderPermanentNotice(preview: DeletePreviewState | undefined, isSymlin
       <AlertTriangle className="w-4 h-4 shrink-0 text-[var(--amber)]" strokeWidth={1.75} />
       {preview?.status === 'ready'
         ? t(
-            preview.deletedLinkCount > 0 ? 'delete_modal.cards_permanent_links' : 'delete_modal.cards_permanent',
+            preview.deletedLinkCount > 0 ? 'delete_modal.cards_deleted_links' : 'delete_modal.cards_deleted',
             { total: preview.deletedCardCount, links: preview.deletedLinkCount },
           )
         : t(unknownKey)}
@@ -67,7 +67,7 @@ export function DeleteConfirmModal({
 }: DeleteConfirmModalProps) {
   const { t } = useTranslation();
   const isChecking = preview?.status === 'loading';
-  const notice = renderPermanentNotice(preview, isSymlink, t);
+  const notice = renderDeletionNotice(preview, isSymlink, t);
 
   const titleId = useId();
   const frameRef = useRef<HTMLDivElement>(null);

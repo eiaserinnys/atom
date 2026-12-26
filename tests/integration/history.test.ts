@@ -1,3 +1,9 @@
+import { randomUUID } from "node:crypto";
+import { createSymlink, deleteNode, moveNode } from "../../src/services/tree.service.js";
+import { deletedCards, eraseVersions, restoreCard } from "../../src/services/history/deleted-cards.js";
+import { searchCards } from "../../src/services/search.service.js";
+import { eventBus, type AtomEvent } from "../../src/events/eventBus.js";
+
 import { configRoutes } from "../../src/api/routes/config.js";
 import cookie from "@fastify/cookie";
 import bcrypt from "bcryptjs";
@@ -16,7 +22,7 @@ import { treeRoutes } from "../../src/api/routes/tree.js";
 import { setDb } from "../../src/db/client.js";
 import { insertAgent } from "../../src/db/queries/agents.js";
 import { ensurePasswordAdminUser } from "../../src/db/queries/users.js";
-import { createCard } from "../../src/services/card.service.js";
+import { createCard, updateCard } from "../../src/services/card.service.js";
 import { insertHistory } from "../../src/services/history/writer.js";
 import { withMigration017 } from "./migration-018-fixture.js";
 
@@ -278,5 +284,157 @@ describe.each(["postgres", "sqlite"] as const)("Atom history on %s", backend => 
     } finally {
       process.env = previousEnv;
     }
+  });
+});
+
+describe.each(["postgres", "sqlite"] as const)("whole deletion on %s", backend => {
+  test.each(["identity", "stale", "access", "erased subtree"])("%s", async scenario => {
+    const env = process.env;
+    process.env = { ...env, HISTORY_DAYS: "7" };
+    try {
+      await withMigration017(backend, async (db, upgrade) => {
+        await upgrade();
+        setDb(db);
+        const { id } = await ensurePasswordAdminUser(db);
+        const owner = { subject: "user", id, accessScope: "all", canWrite: true } as const;
+        const editor = { ...owner, id: randomUUID(), accessScope: "branches" } as const;
+        await db.query("INSERT INTO users (id,email,role,access_scope) VALUES ($1,'editor@example.org','editor','branches')", [editor.id]);
+        const grant = (node: string, level = "write") => db.query(
+          "INSERT INTO branch_grants (id,node_id,user_id,level) VALUES ($1,$2,$3,$4)", [randomUUID(), node, editor.id, level]);
+        const make = (title: string, parent_node_id?: string) =>
+          createCard({ title, parent_node_id, card_type: "knowledge", content: "privatebranchtext" }, undefined, owner);
+        const shared = await make("Shared");
+        const other = await make("Other");
+        await grant(shared.node_id);
+        const parent = await make("Parent", shared.node_id);
+        const root = await make("Lynx", parent.node_id);
+        const mid = await make("Puma", root.node_id);
+        const leaf = await make("Ocelot", mid.node_id);
+        const side = await make("Tiger", root.node_id);
+        await updateCard(null, leaf.card.id, { content: "second draft" }, 1, owner);
+        await createSymlink(other.card.id, mid.node_id);
+        await createSymlink(leaf.card.id, other.node_id);
+        await createSymlink(side.card.id, mid.node_id);
+        await db.query("UPDATE tree_nodes SET journal_limit = 6");
+        const tree = async () => (await db.query(`SELECT n.*, c.title, c.content, c.card_timestamp,
+          c.created_by_user_id, c.updated_by_user_id, c.updated_at FROM tree_nodes n JOIN cards c ON c.id=n.card_id ORDER BY n.id`)).rows;
+        const before = await tree();
+        const changes = async () => (await db.query("SELECT * FROM history_entries WHERE kind='change' AND action='restore_card' ORDER BY id")).rows;
+        const state = async () => [await tree(), await changes(), (await db.query("SELECT * FROM card_revisions ORDER BY seq")).rows];
+        const preview = async () => (await deletedCards(owner)).items.find(r => r.id === root.card.id)!.branch!;
+        const bring = (expected: unknown, destination?: string | null) => restoreCard(root.card.id, owner, destination, expected);
+        const stale = async (change: () => Promise<unknown>) => {
+          const expected = (await preview()).confirmation;
+          await change();
+          const saved = await state();
+          await expect(bring(expected, shared.node_id)).rejects.toMatchObject({ statusCode: 409 });
+          expect(await state()).toEqual(saved);
+        };
+        if (scenario === "access") await grant(leaf.node_id, "none");
+        await deleteNode(root.node_id, owner);
+        expect((await deletedCards(owner)).items).toHaveLength(1);
+        const initial = await preview();
+        expect(initial.cards).toHaveLength(4);
+        if (scenario === "identity") {
+          const app = Fastify();
+          app.addHook("preHandler", async req => { req.mutationCaller = owner; });
+          app.register(cardRoutes);
+          try {
+            const shown = (await app.inject("/cards/deleted")).json().items[0].branch.confirmation;
+            expect(shown).toEqual(initial.confirmation);
+            const refused = await app.inject({ method: "POST", url: "/cards/" + root.card.id + "/restore",
+              payload: { branch: { ...shown, cards: [] } } });
+            expect(refused.statusCode).toBe(409);
+            expect(await changes()).toEqual([]);
+          } finally { await app.close(); }
+          const events: AtomEvent[] = [];
+          const collect = (e: AtomEvent) => events.push(e);
+          eventBus.onAtomEvent(collect);
+          try {
+            const results = await Promise.allSettled([bring(initial.confirmation), bring(initial.confirmation)]);
+            expect(results.filter(r => r.status === "fulfilled")).toHaveLength(1);
+          } finally { eventBus.offAtomEvent(collect); }
+          expect(await tree()).toEqual(before);
+          const ids = [root, mid, leaf, side].map(item => item.card.id).sort();
+          expect(events.filter(e => e.type === "card:created").map(e => e.cardId).sort()).toEqual(ids);
+          for (const { card } of [root, mid, leaf, side])
+            expect((await searchCards({ query: card.title })).map(r => r.card_id)).toContain(card.id);
+          expect((await db.query("SELECT card_id, deletion_id FROM card_revisions WHERE kind='restore' ORDER BY card_id")).rows)
+            .toEqual(ids.map(card_id => ({ card_id, deletion_id: initial.confirmation.deletion })));
+          const log = await changes();
+          expect(log).toMatchObject([{ node_id: root.node_id }]);
+          expect(JSON.stringify(log)).not.toMatch(/Lynx|privatebranchtext|Puma/);
+          expect(JSON.stringify(log)).not.toContain(leaf.node_id);
+          await deleteNode(root.node_id, owner);
+          const expired = (await preview()).confirmation;
+          await db.query("UPDATE deleted_nodes SET deleted_at=$1", ["2000-01-01T00:00:00.000Z"]);
+          expect((await deletedCards(owner)).items).toEqual([]);
+          const saved = await state();
+          await expect(bring(expired)).rejects.toMatchObject({ statusCode: 404 });
+          expect(await state()).toEqual(saved);
+        } else if (scenario === "erased subtree") {
+          await stale(() => eraseVersions(mid.card.id, true, owner));
+          await stale(() => restoreCard(side.card.id, owner, other.node_id));
+          await stale(() => deleteNode(side.node_id, owner));
+          const current = await preview();
+          expect(current.cards.filter(c => c.restore).map(c => c.id)).toEqual([root.card.id]);
+          await updateCard(null, parent.card.id, { title: "Renamed" }, 1, owner);
+          const app = Fastify();
+          app.addHook("preHandler", async req => { req.mutationCaller = owner; });
+          app.register(cardRoutes);
+          try {
+            const result = await app.inject({ method: "POST", url: "/cards/" + root.card.id + "/restore",
+              payload: { branch: current.confirmation } });
+            expect(result.statusCode).toBe(200);
+            expect(result.json()).toMatchObject({ restored: 1, links_omitted: true });
+          } finally { await app.close(); }
+          expect((await tree()).filter(n => [mid.card.id, leaf.card.id, side.card.id].includes(n.card_id))).toEqual([]);
+          await restoreCard(side.card.id, owner);
+          expect((await changes()).map(r => r.node_id)).toContain(side.node_id);
+        } else if (scenario === "stale") {
+          await stale(() => restoreCard(mid.card.id, owner, other.node_id));
+          await stale(() => eraseVersions(side.card.id, true, owner));
+          await stale(() => deleteNode(parent.node_id, owner));
+          await stale(() => restoreCard(parent.card.id, owner));
+          await deleteNode(parent.node_id, owner);
+          expect(await bring((await preview()).confirmation, shared.node_id)).toMatchObject({ links_omitted: true });
+          const restored = await tree();
+          expect(restored).toEqual(expect.arrayContaining([expect.objectContaining({ id: mid.node_id, parent_node_id: other.node_id }),
+            expect.objectContaining({ id: leaf.node_id, parent_node_id: mid.node_id }),
+            expect.objectContaining({ id: root.node_id, parent_node_id: shared.node_id })]));
+          expect(restored.some(n => n.card_id === side.card.id)).toBe(false);
+        } else {
+          const hidden = async () => {
+            expect((await deletedCards(editor)).items).toEqual([]);
+            await expect(restoreCard(root.card.id, editor, undefined, (await preview()).confirmation)).rejects.toMatchObject({ statusCode: 404 });
+            expect((await preview()).cards.some(c => c.warning)).toBe(true);
+          };
+          await hidden();
+          await bring(initial.confirmation);
+          await db.query("UPDATE deleted_nodes SET deleted_at=$1", ["2000-01-01T00:00:00.000Z"]);
+          await grant(parent.node_id, "none");
+          await deleteNode(root.node_id, owner);
+          await stale(async () => {
+            await deleteNode(parent.node_id, owner);
+            await restoreCard(parent.card.id, owner);
+          });
+          await hidden();
+          await bring((await preview()).confirmation);
+          await db.query("UPDATE deleted_nodes SET deleted_at=$1", ["2000-01-01T00:00:00.000Z"]);
+          await moveNode(parent.node_id, { parent_node_id: other.node_id }, owner);
+          await deleteNode(root.node_id, owner);
+          await moveNode(parent.node_id, { parent_node_id: shared.node_id }, owner);
+          expect((await deletedCards(editor)).items).toEqual([]);
+          await expect(restoreCard(root.card.id, editor, undefined, (await preview()).confirmation)).rejects.toMatchObject({ statusCode: 404 });
+          await grant(parent.node_id);
+          const allowed = (await deletedCards(editor)).items[0].branch!;
+          expect(JSON.stringify(allowed)).not.toContain(other.node_id);
+          const result = await restoreCard(root.card.id, editor, undefined, allowed.confirmation);
+          expect(result.links_omitted).toBe(true);
+          expect(JSON.stringify(result)).not.toContain(other.node_id);
+          expect((await tree()).filter(n => n.is_symlink)).toHaveLength(1);
+        }
+      });
+    } finally { process.env = env; }
   });
 });

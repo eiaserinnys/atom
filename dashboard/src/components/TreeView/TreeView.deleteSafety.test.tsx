@@ -138,7 +138,7 @@ describe('TreeView delete confirmation safety', () => {
       target: 'node', deleted_node_count: 3, deleted_card_count: 2, deleted_card_ids: ['card-a', 'card-b'], deleted_link_count: 0,
     }));
     await eventually(() => expect(container.textContent).toContain(
-      english.delete_modal.cards_permanent.replace('{{total}}', '2')
+      english.delete_modal.cards_deleted.replace('{{total}}', '2')
     ));
     expect(button(english.delete_modal.confirm_btn).disabled).toBe(false);
   });
@@ -150,7 +150,7 @@ describe('TreeView delete confirmation safety', () => {
     await openDeleteConfirmation();
 
     await eventually(() => expect(container.textContent).toContain(
-      english.delete_modal.cards_permanent_links.replace('{{total}}', '2').replace('{{links}}', '2')
+      english.delete_modal.cards_deleted_links.replace('{{total}}', '2').replace('{{links}}', '2')
     ));
     expect(button(english.delete_modal.confirm_btn).disabled).toBe(false);
   });
@@ -193,10 +193,10 @@ describe('TreeView delete confirmation safety', () => {
     await eventually(() => expect(button(english.delete_modal.confirm_btn).disabled).toBe(false));
     expect(container.textContent).toContain(english.delete_modal.title_link);
     expect(container.textContent).toContain(linkSentence);
-    expect(container.textContent).toContain(english.delete_modal.cards_permanent.replace('{{total}}', '1'));
+    expect(container.textContent).toContain(english.delete_modal.cards_deleted.replace('{{total}}', '1'));
   });
 
-  test('a symlink whose card has another place says the original card stays and shows no permanent deletion', async () => {
+  test('a symlink whose card has another place says the original card stays and shows no recovery notice', async () => {
     vi.spyOn(api, 'getDeletePreview').mockResolvedValue({
       target: 'symlink', deleted_node_count: 1, deleted_card_count: 0, deleted_card_ids: [], deleted_link_count: 0,
     });
@@ -204,18 +204,18 @@ describe('TreeView delete confirmation safety', () => {
 
     await eventually(() => expect(container.textContent).toContain(english.delete_modal.link_card_stays));
     expect(container.textContent).toContain(linkSentence);
-    expect(container.textContent).not.toContain('permanently');
+    expect(container.textContent).not.toContain('30 days');
     expect(button(english.delete_modal.confirm_btn).disabled).toBe(false);
   });
 
-  test('a symlink that only deletes cards below it shows the permanent notice and no card-stays line', async () => {
+  test('a symlink that only deletes cards below it shows the deletion notice and no card-stays line', async () => {
     vi.spyOn(api, 'getDeletePreview').mockResolvedValue({
       target: 'symlink', deleted_node_count: 2, deleted_card_count: 1, deleted_card_ids: ['card-child'], deleted_link_count: 0,
     });
     await openSymlinkDeleteConfirmation();
 
     await eventually(() => expect(container.textContent).toContain(
-      english.delete_modal.cards_permanent.replace('{{total}}', '1')
+      english.delete_modal.cards_deleted.replace('{{total}}', '1')
     ));
     expect(container.textContent).toContain(linkSentence);
     expect(container.textContent).not.toContain(english.delete_modal.link_card_stays);

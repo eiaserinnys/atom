@@ -57,14 +57,19 @@ export const versionsApi = {
 };
 
 export type DeletedCard = Writer & {
+  branch?: {
+    confirmation: object;
+    cards: { id: string; parent: string | null; title: string | null; warning: boolean;
+      missing: boolean; live: boolean; restore: boolean; single: boolean }[];
+  };
   id: string; title: string; deleted_at: string; place: string | null; missing: boolean; warning: boolean;
 };
 
 export const deletedApi = {
   list: (title: string, page: number) => request<{ items: DeletedCard[]; more: boolean }>(
     `/cards/deleted?title=${encodeURIComponent(title)}&page=${page}`),
-  bringBack: (id: string, parent_node_id?: string | null) =>
-    request(`/cards/${id}/restore`, { method: 'POST', body: JSON.stringify({ parent_node_id }) }),
+  bringBack: (id: string, parent_node_id?: string | null, branch?: object) =>
+    request<{ restored: number; links_omitted: boolean }>(`/cards/${id}/restore`, { method: 'POST', body: JSON.stringify({ parent_node_id, branch }) }),
   erase: (id: string, deleted: boolean) =>
     request(`/cards/${id}/versions/erase`, { method: 'POST', body: JSON.stringify({ confirm: true, deleted }) }),
 };

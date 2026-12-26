@@ -17,6 +17,15 @@ function leaves(value: unknown, prefix = ''): Record<string, string> {
 
 describe('translations', () => {
   for (const [lang, dictionary] of Object.entries({ ko, ja, zh, de, es, fr, pt, ru })) {
+    it(lang + ' matches the delete dialog keys and placeholders', () => {
+      const modal = leaves(dictionary.delete_modal)
+      expect(Object.keys(modal).sort()).toEqual(Object.keys(en.delete_modal).sort())
+      expect(modal).not.toHaveProperty('cards_permanent')
+      expect(modal).not.toHaveProperty('cards_permanent_links')
+      const fields = (text: string) => (text.match(/{{[^}]+}}/g) ?? []).sort()
+      for (const [key, value] of Object.entries(en.delete_modal))
+        expect(fields(modal[key])).toEqual(fields(value))
+    })
     it(lang + ' has every deleted card message', () => {
       expect(Object.keys(dictionary.deleted).sort()).toEqual(Object.keys(en.deleted).sort())
       expect(dictionary.deleted.eraseGone).toContain('{{title}}')
