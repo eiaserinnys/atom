@@ -258,6 +258,7 @@ export function CardDetail({ nodeId, verdict }: CardDetailProps) {
               onCancelContent={() => { clearSaveError('content'); updateDraft(current => ({ ...current, editingContent: false, editBaseVersion: current.editingTitle ? current.editBaseVersion : null, versionConflict: current.editingTitle && current.versionConflict })); }}
             />
             {node.access_level === 'write' && <Versions title={card.title} key={card.id} id={card.id} current={card.version}
+              onEraseRefresh={() => { void refetch(); }}
               refreshCurrent={async () => (await refetch({ throwOnError: true })).data!.card.version}
               busy={saving || editingTitle || editingContent} />}
             <CardMetadata

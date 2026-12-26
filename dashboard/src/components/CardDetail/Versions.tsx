@@ -30,8 +30,9 @@ function Changes({ data }: { data: Comparison }) {
   ));
 }
 
-export function Versions({ id, title, current, busy, refreshCurrent }: {
+export function Versions({ id, title, current, busy, refreshCurrent, onEraseRefresh }: {
   id: string; title?: string; current: number; busy: boolean; refreshCurrent: () => Promise<number>;
+  onEraseRefresh?: () => void;
 }) {
   const { t } = useTranslation();
   const client = useQueryClient();
@@ -129,7 +130,7 @@ export function Versions({ id, title, current, busy, refreshCurrent }: {
             onClick={() => change.mutate(row.id)}>{t('versions.back')}</button>}
         </li>)}
       </ol>
-      {data?.canErase && title && <EraseVersions id={id} title={title} disabled={disabled}
+      {data?.canErase && title && <EraseVersions onRefresh={onEraseRefresh} id={id} title={title} disabled={disabled}
         onErased={() => { setLeft(undefined); toggle.current?.focus(); }} />}
     </div>}
   </section>;

@@ -10,10 +10,11 @@ interface Props {
   title: string;
   deleted?: boolean;
   disabled?: boolean;
+  onRefresh?: () => void;
   onErased?: () => void;
 }
 
-export function EraseVersions({ id, title, deleted, disabled, onErased }: Props) {
+export function EraseVersions({ id, title, deleted, disabled, onRefresh, onErased }: Props) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
   const client = useQueryClient();
@@ -29,7 +30,8 @@ export function EraseVersions({ id, title, deleted, disabled, onErased }: Props)
   const conflict = erase.error instanceof ApiError && erase.error.status === 409;
   function refresh() {
     setOpen(false);
-    void client.invalidateQueries();
+    if (onRefresh) onRefresh();
+    else void client.invalidateQueries();
   }
   return <>
     <button className="text-sm text-node-error px-3 py-1.5 hover:bg-muted disabled:opacity-40"

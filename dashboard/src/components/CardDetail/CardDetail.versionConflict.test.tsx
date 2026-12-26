@@ -100,6 +100,22 @@ describe('CardDetail edit version tracking', () => {
     vi.unstubAllGlobals();
   });
 
+  test.each(['edit_title', 'edit_content', 'return'] as const)('remote deletion is visible on %s', async action => {
+    vi.mocked(api.getNode).mockRejectedValue(new ApiError(404, 'NODE_NOT_FOUND'));
+    act(() => {
+      applyAtomEventToCache(queryClient, { type: 'node:deleted', nodeId: 'node-1' }, 'node-1');
+    });
+    if (action === 'return') {
+      // The mobile tab switch re-renders the same mounted panel.
+      await select('node-1');
+    } else {
+      click(container.querySelector(`[aria-label="${english.card[action]}"]`)!);
+    }
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 20)); });
+    expect(container.textContent).toContain(english.card.deleted);
+    expect(container.querySelector('textarea, input')).toBeNull();
+  });
+
   test.each(['card:deleted', 'node:deleted'] as const)('Refresh after %s during erase shows the deleted panel', async type => {
     queryClient.setQueryData(nodeQueryKey('node-1'), { ...currentNode, access_level: 'write' });
     queryClient.setQueryData(['versions', 'card-1', 1], { items: [], editor: {}, canErase: true });
