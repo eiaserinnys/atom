@@ -1,3 +1,4 @@
+import { nearestSavedGrant } from "../../src/services/access/branch-access.js";
 import { randomUUID } from "node:crypto";
 import { executeBatchOp } from "../../src/services/batch.service.js";
 import { setDb } from "../../src/db/client.js";
@@ -236,6 +237,37 @@ describe.each(["postgres", "sqlite"] as const)("versions on %s", backend => {
       await grant(newlyShared.id, nestedCard.node);
       await expect(cardVersions(nestedCard.id, newlyShared).open(1)).rejects.toMatchObject({ statusCode: 404 });
       await expect(cardVersions(projectCard.id, archiveReader).open(1)).rejects.toMatchObject({ statusCode: 404 });
+
+      await grant(member.id, archive);
+      await db.query("DELETE FROM branch_grants WHERE user_id = $1 AND node_id IN ($2, $3, $4)",
+        [member.id, project, projectCard.node, outside]);
+      await expect(memberHistory.open(1)).rejects.toMatchObject({ statusCode: 404 });
+
+      const old = await folder("Old");
+      const shared = await folder("Shared", old);
+      const retained = await edit(shared);
+      const direct = await editor(shared);
+      const mixed = await editor(old);
+      const group = randomUUID();
+      await db.query("INSERT INTO groups (id, name) VALUES ($1, 'Project readers')", [group]);
+      await db.query("INSERT INTO group_members (group_id, user_id) VALUES ($1,$2)", [group, mixed.id]);
+      await db.query("INSERT INTO branch_grants (id,node_id,group_id,level) VALUES ($1,$2,$3,'read')",
+        [randomUUID(), shared, group]);
+      const privateParent = await folder("Private");
+      await moveNode(shared, { parent_node_id: privateParent });
+      await grant(mixed.id, privateParent);
+      // The nearer group read beats the more distant personal write.
+      expect(await nearestSavedGrant(db, mixed, retained.node, [shared, old])).toBe(0);
+      expect((await cardVersions(retained.id, mixed).open(1)).content).toBe("before");
+      await db.query("DELETE FROM tree_nodes WHERE id = $1", [old]);
+      expect((await cardVersions(retained.id, direct).open(1)).content).toBe("before");
+      expect((await cardVersions(retained.id, mixed).open(1)).content).toBe("before");
+      await grant(mixed.id, retained.node, "none");
+      await db.query("INSERT INTO branch_grants (id,node_id,everyone,level) VALUES ($1,$2,TRUE,'write')",
+        [randomUUID(), retained.node]);
+      await db.query("INSERT INTO branch_grants (id,node_id,group_id,level) VALUES ($1,$2,$3,'none')",
+        [randomUUID(), retained.node, group]);
+      await expect(cardVersions(retained.id, mixed).open(1)).rejects.toMatchObject({ statusCode: 404 });
 
       const top = await folder("New top");
       const newcomer = await editor(top);

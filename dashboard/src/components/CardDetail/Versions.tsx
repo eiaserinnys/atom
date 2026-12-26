@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { versionsApi, type Comparison, type Writer } from '../../api/cardApi';
@@ -34,6 +34,7 @@ export function Versions({ id, current, busy }: { id: string; current: number; b
   const client = useQueryClient();
   const [left, setLeft] = useState<number>();
   const [right, setRight] = useState(current);
+  const toggle = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
   const history = useQuery({ queryKey: ['versions', id, current], queryFn: () => versionsApi.list(id), retry: false });
   const comparison = useQuery({
@@ -43,7 +44,13 @@ export function Versions({ id, current, busy }: { id: string; current: number; b
   const change = useMutation({
     mutationFn: (which: string | number) => typeof which === 'number'
       ? versionsApi.restore(id, which, current) : versionsApi.moveBack(id, which),
-    onSuccess: async () => { await client.invalidateQueries(); },
+    onSuccess: async (_, which) => {
+      if (typeof which === 'number') {
+        setLeft(undefined);
+        toggle.current?.focus();
+      }
+      await client.invalidateQueries();
+    },
   });
   if (history.error instanceof ApiError && history.error.status === 403) return null;
   const writer = (who: Writer) => [who.person, who.key_name && t('versions.key', { name: who.key_name })]
@@ -53,7 +60,7 @@ export function Versions({ id, current, busy }: { id: string; current: number; b
   const disabled = busy || change.isPending;
   return <section className="space-y-2 text-sm break-words">
     {data && <p className="text-muted-foreground">{t('versions.editor')} · {writer(data.editor)}</p>}
-    <button id={"history-" + id} type="button" className={button} aria-expanded={open} onClick={() => setOpen(!open)}>
+    <button ref={toggle} type="button" className={button} aria-expanded={open} onClick={() => setOpen(!open)}>
       {t('versions.titlePanel')}
     </button>
     {open && <div className="space-y-3">
@@ -90,7 +97,7 @@ export function Versions({ id, current, busy }: { id: string; current: number; b
             {new Date(row.created_at).toLocaleString()}</time></div>
           {row.kind === 'edit' && <button className={button} onClick={() => {
             setLeft(row.version); setRight(current);
-            document.getElementById('history-' + id)?.focus();
+            toggle.current?.focus();
           }}>{t('versions.view', { version: row.version })}</button>}
           {row.kind === 'move' && <p>{row.from ?? '—'} → {row.to ?? '—'}</p>}
           {row.canMoveBack && <button className={button} disabled={disabled}

@@ -20,12 +20,20 @@ try {
     page.setDefaultTimeout(4000);
     page.on('pageerror', error => console.error(error.message));
     let empty = false;
+    let restored = false;
+    const restoredCard = { ...card, version: 4, content: "Check the export." };
+    const restoredEntry = { ...items[0], id: "restored", version: 3, restored: true, reverted_to_version: 2 };
     await page.route('**/*', route => {
       const path = new URL(route.request().url()).pathname;
+      if (path === "/cards/card/versions/2/restore") {
+        expect(route.request().postDataJSON()).toEqual({ expected_version: 3 });
+        restored = true;
+        return route.fulfill({ json: { card: restoredCard, conflict: false } });
+      }
       const fixtures = {
         '/api/auth/status': { authenticated: true, id: 'owner', email: 'owner@example.org', name: 'Owner', role: 'admin' },
-        '/tree': [node], '/tree/node': node, '/tree/node/compile': { markdown: '# Release checklist\n\n' + card.content, contents: {} },
-        '/cards/card/versions': { editor, items: empty ? [] : items, hidden: !empty },
+        '/tree': [node], '/tree/node': restored ? { ...node, card: restoredCard } : node, '/tree/node/compile': { markdown: '# Release checklist\n\n' + card.content, contents: {} },
+        '/cards/card/versions': { editor, items: empty ? [] : restored ? [restoredEntry, ...items] : items, hidden: !empty },
         '/cards/card/versions/2/compare/3': { changed: ['content'], before: { version: 2 }, after: card,
           lines: [{ removed: true, value: 'Check the export.\n' }, { added: true, value: card.content }] },
       };
@@ -53,6 +61,10 @@ try {
       await page.keyboard.press('Tab');
       await expect(page.getByRole('combobox').first()).toBeFocused();
       await capture('compare');
+      await page.getByRole('button', { name: 'Bring back version 2' }).press('Enter');
+      await expect(page.getByText('Brought back version 2')).toBeVisible();
+      await expect(page.getByRole('button', { name: 'Versions', exact: true })).toBeFocused();
+      await capture('restored');
     }
     await page.close();
   }

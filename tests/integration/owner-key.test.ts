@@ -36,6 +36,7 @@ describe.each(["postgres", "sqlite"] as const)("owner-bound keys on %s", backend
         let actor: BranchCaller | undefined;
         app.addHook("onResponse", async req => { actor = req.mutationCaller; });
         await app.register(cardApiRoutes);
+        await app.register(cardRoutes);
         await app.register(adminRoutes, { prefix: "/api/admin/v1" });
         try {
           const user = await insertUser(db, { email: "author@example.test", role: "editor" });
@@ -50,6 +51,17 @@ describe.each(["postgres", "sqlite"] as const)("owner-bound keys on %s", backend
             return res.json<{ id: string; secret: string }>();
           }
           const personal = await issue("personal", { owner_user_id: user.id });
+          const owned = await createCard({ title: "Original", card_type: "knowledge" });
+          const path = "/api/cards/" + owned.card.id;
+          const personalHeaders = { "x-api-key": personal.secret };
+          expect((await app.inject({ method: "PATCH", url: path, headers: personalHeaders,
+            payload: { title: "Changed", expected_version: 1 } })).statusCode).toBe(200);
+          expect((await app.inject({ method: "POST", url: path + "/versions/1/restore", headers: personalHeaders,
+            payload: { expected_version: 2 } })).statusCode).toBe(200);
+          const edits = await db.query("SELECT actor_user_id, actor_key_id, reverted_to_version FROM card_revisions WHERE card_id=$1 AND kind='edit' ORDER BY seq", [owned.card.id]);
+          expect(edits.rows).toEqual([null, 1].map(reverted_to_version => ({
+            actor_user_id: user.id, actor_key_id: personal.id, reverted_to_version,
+          })));
           const ordinary = await issue("ordinary", { access_scope: "all" });
           const destination = await createCard({ title: "Destination", card_type: "knowledge" });
           for (const [headers, userId, keyId] of [

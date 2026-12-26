@@ -239,7 +239,15 @@ function patchNodeCaches(queryClient: QueryClient, event: AtomPatchEvent): void 
     case 'node:updated':
     case 'node:moved':
       if (queryClient.getQueryData(nodeQueryKey(event.nodeId)) !== undefined) {
-        queryClient.setQueryData(nodeQueryKey(event.nodeId), event.node);
+        const key = nodeQueryKey(event.nodeId);
+        // Full-tree events can omit viewer-specific access. Never infer write from that omission.
+        queryClient.setQueryData<TreeNodeData>(key, previous => ({
+          ...event.node, access_level: event.node.access_level ?? previous?.access_level,
+        }));
+        if (event.type === 'node:moved') {
+          void queryClient.invalidateQueries({ queryKey: key });
+          void queryClient.invalidateQueries({ queryKey: ['versions', event.node.card_id] });
+        }
       }
       break;
     case 'node:deleted':
