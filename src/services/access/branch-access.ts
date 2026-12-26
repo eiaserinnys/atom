@@ -150,16 +150,16 @@ function nearestGrantsSql(caller: BranchCaller, saved = false) {
        SELECT level, subject_kind, subject_id, grant_node_id FROM ranked WHERE proximity = 1
      )
      SELECT level, subject_kind, subject_id, grant_node_id FROM nearest
-     WHERE level = (SELECT MAX(level) FROM nearest)`;
+     WHERE ${saved ? "level > 0" : "level = (SELECT MAX(level) FROM nearest)"}`;
 }
 
 // Positive grants on the card itself only govern current access. A denial
 // there still overrides inheritance for the same subject on the saved path.
-export async function hasSavedPathGrant(db: Queryable, caller: BranchCaller, place: string, saved: string[]) {
+export async function nearestSavedGrant(db: Queryable, caller: BranchCaller, place: string, saved: string[]) {
   const { sql, values } = applicableGrantsSql(caller);
   const path = [place, ...saved];
   const tuples = path.map((_, i) => `(CAST($${values.length + i + 1} AS TEXT), ${i})`);
-  const { rows } = await db.query<{ level: number }>(
+  const { rows } = await db.query<{ grant_node_id: string }>(
     `WITH ${sql},
      path(node_id, distance) AS (VALUES ${tuples.join(", ")}),
      ancestors AS (
@@ -168,5 +168,6 @@ export async function hasSavedPathGrant(db: Queryable, caller: BranchCaller, pla
      ${nearestGrantsSql(caller, true)}`,
     [...values, ...path],
   );
-  return rows.some(row => row.level > 0);
+  const readable = new Set(rows.map(row => row.grant_node_id));
+  return saved.findIndex(id => readable.has(id));
 }

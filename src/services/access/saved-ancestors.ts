@@ -1,12 +1,12 @@
 import type { Queryable } from "../../db/queryable.js";
-import { hasSavedPathGrant, nodeAccessLevel, type BranchCaller } from "./branch-access.js";
+import { nearestSavedGrant, nodeAccessLevel, type BranchCaller } from "./branch-access.js";
 
 // A former parent can itself have moved into a shared branch. Check the
 // remaining saved path from that parent before trusting its current access.
 export async function canReadSavedPath(db: Queryable, caller: BranchCaller | undefined,
   place: string, saved: string[]): Promise<boolean> {
   if (caller?.accessScope !== "branches") return true;
-  const original = saved;
+  let checkedGrants = false;
   for (;;) {
     const { rows } = await db.query<{ id: string }>(
       `WITH RECURSIVE path AS (
@@ -17,10 +17,17 @@ export async function canReadSavedPath(db: Queryable, caller: BranchCaller | und
     if (!rows.length) return false;
     const today = rows.slice(1).map(row => row.id);
     if (today.length === saved.length && saved.every((id, i) => id === today[i])) return true;
-    if (saved === original && !await hasSavedPathGrant(db, caller, place, saved)) return false;
+    if (!checkedGrants) {
+      const boundary = await nearestSavedGrant(db, caller, place, saved);
+      if (boundary < 0) return false;
+      // A direct grant travels with its folder. Its former ancestors no longer govern access.
+      saved = saved.slice(0, boundary + 1);
+      checkedGrants = true;
+    }
     const index = saved.findIndex(id => !today.includes(id));
     if (index < 0) return saved.length > 0 && await nodeAccessLevel(db, caller, saved[0]) !== "none";
     if (await nodeAccessLevel(db, caller, saved[index]) === "none") return false;
+    if (index === saved.length - 1) return true;
     place = saved[index];
     saved = saved.slice(index + 1);
   }

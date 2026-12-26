@@ -212,10 +212,29 @@ describe.each(["postgres", "sqlite"] as const)("versions on %s", backend => {
       const project = await folder("Project", outside);
       const member = await editor(project);
       const projectCard = await edit(project);
+      const sub = await folder("Subfolder", project);
+      const nestedCard = await edit(sub);
       const archive = await folder("Archive");
       const archiveReader = await editor(archive);
       await moveNode(project, { parent_node_id: archive });
-      await expect(cardVersions(projectCard.id, member).open(1)).rejects.toMatchObject({ statusCode: 404 });
+      const memberHistory = cardVersions(projectCard.id, member);
+      expect((await memberHistory.open(1)).content).toBe("before");
+      expect((await cardVersions(nestedCard.id, member).open(1)).content).toBe("before");
+      await expect(cardVersions(projectCard.id, inherited).open(1)).rejects.toMatchObject({ statusCode: 404 });
+      await db.query("DELETE FROM branch_grants WHERE user_id = $1 AND node_id = $2", [member.id, project]);
+      await expect(memberHistory.open(1)).rejects.toMatchObject({ statusCode: 404 });
+      await expect(memberHistory.restore(1, 2)).rejects.toMatchObject({ statusCode: 404 });
+      const newlyShared = await editor(project);
+      expect((await cardVersions(projectCard.id, newlyShared).open(1)).content).toBe("before");
+
+      // Keep current card write access so these denials exercise the saved path.
+      await grant(member.id, outside);
+      await grant(member.id, project, "none");
+      await grant(member.id, projectCard.node);
+      await expect(memberHistory.open(1)).rejects.toMatchObject({ statusCode: 404 });
+      await grant(newlyShared.id, sub, "none");
+      await grant(newlyShared.id, nestedCard.node);
+      await expect(cardVersions(nestedCard.id, newlyShared).open(1)).rejects.toMatchObject({ statusCode: 404 });
       await expect(cardVersions(projectCard.id, archiveReader).open(1)).rejects.toMatchObject({ statusCode: 404 });
 
       const top = await folder("New top");
