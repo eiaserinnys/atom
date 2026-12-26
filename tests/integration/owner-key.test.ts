@@ -18,10 +18,74 @@ import { setDb } from "../../src/db/client.js";
 import { createAdminKey } from "../../src/db/queries/admin-keys.js";
 import { insertUser } from "../../src/db/queries/users.js";
 import { listPermissionSubjects, permissionSubjectExists, setAccessScope, writeBranchGrant } from "../../src/db/queries/permissions.js";
+import { moveNode, deleteNode } from "../../src/services/tree.service.js";
 import { createCard } from "../../src/services/card.service.js";
 import type { BranchCaller } from "../../src/services/access/branch-access.js";
 
 describe.each(["postgres", "sqlite"] as const)("owner-bound keys on %s", backend => {
+  test("keeps actor and author identities on create, edit, move and delete", async () => {
+    const prior = process.env;
+    const jwt = "revision-fixture";
+    process.env = { ...prior, JWT_SECRET: jwt };
+    delete process.env.DASHBOARD_ADMIN_PASSWORD;
+    try {
+      await withMigration017(backend, async (db, upgrade) => {
+        await upgrade();
+        setDb(db);
+        const app = Fastify();
+        let actor: BranchCaller | undefined;
+        app.addHook("onResponse", async req => { actor = req.mutationCaller; });
+        await app.register(cardApiRoutes);
+        await app.register(adminRoutes, { prefix: "/api/admin/v1" });
+        try {
+          const user = await insertUser(db, { email: "author@example.test", role: "editor" });
+          const token = await new SignJWT({ id: user.id }).setProtectedHeader({ alg: "HS256" })
+            .setExpirationTime("1h").sign(new TextEncoder().encode(jwt));
+          const admin = await createAdminKey(db, "Test", null);
+          async function issue(agent_id: string, access: object) {
+            const res = await app.inject({ method: "POST", url: "/api/admin/v1/keys",
+              headers: { authorization: "Bearer " + admin.secret },
+              payload: { agent_id, name: agent_id, scope: "write", ...access } });
+            expect(res.statusCode).toBe(201);
+            return res.json<{ id: string; secret: string }>();
+          }
+          const personal = await issue("personal", { owner_user_id: user.id });
+          const ordinary = await issue("ordinary", { access_scope: "all" });
+          const destination = await createCard({ title: "Destination", card_type: "knowledge" });
+          for (const [headers, userId, keyId] of [
+            [{ "x-api-key": personal.secret }, user.id, personal.id],
+            [{ "x-api-key": ordinary.secret }, null, ordinary.id],
+            [{ authorization: "Bearer " + token }, user.id, null],
+          ] as const) {
+            const created = await app.inject({ method: "POST", url: "/api/cards", headers, payload: { title: "Draft" } });
+            expect(created.statusCode).toBe(201);
+            const { id, node_id } = created.json();
+            const ids = async () => (await db.query(
+              "SELECT created_by_user_id, created_by_key_id, updated_by_user_id, updated_by_key_id FROM cards WHERE id=$1", [id])).rows[0];
+            const expected = { created_by_user_id: userId, created_by_key_id: keyId, updated_by_user_id: userId, updated_by_key_id: keyId };
+            expect(await ids()).toEqual(expected);
+            const edited = await app.inject({ method: "PATCH", url: "/api/cards/" + id, headers, payload: { title: "Edited" } });
+            expect(edited.statusCode).toBe(200);
+            expect(await ids()).toEqual(expected);
+            expect(actor).toBeDefined();
+            await moveNode(node_id, { parent_node_id: destination.node_id }, actor);
+            await deleteNode(node_id, actor);
+            const revisions = await db.query(
+              "SELECT kind, actor_user_id, actor_key_id, author_user_id, author_key_id FROM card_revisions WHERE card_id=$1 ORDER BY seq", [id]);
+            expect(revisions.rows).toEqual(["create", "edit", "move", "delete"].map(kind => ({
+              kind, actor_user_id: userId, actor_key_id: keyId, author_user_id: userId, author_key_id: keyId,
+            })));
+          }
+        } finally {
+          agentKeyVerifier.clear();
+          await app.close();
+        }
+      });
+    } finally {
+      process.env = prior;
+    }
+  }, 30000);
+
   test("live access, attribution, credential boundaries and deletion", async () => {
     const prior = process.env;
     const jwt = "owner-key-fixture-only";

@@ -1,6 +1,14 @@
 # Atom history
 
-Set `HISTORY_DAYS` to an integer from 1 through 3650 and restart Atom to record history. With the variable unset, Atom records no entries. Admins can still view any history already stored.
+## Card versions
+
+Atom always keeps card versions and deleted tree positions for 30 days. Recording starts with the first change after installation or upgrade. Earlier versions are not backfilled. Cleanup runs at startup and daily on PostgreSQL and SQLite. There is no count limit or off switch. `HISTORY_DAYS` only controls the activity log.
+
+A deletion group ties deleted cards to their tree positions. Delete and restore records use the original group ID. Permanent erasure removes the restore data, so its per-card record keeps the actor and time without the group ID. Keeping that ID would still link erased cards to one another without helping anyone restore them.
+
+## Activity log
+
+Set `HISTORY_DAYS` to an integer from 1 through 3650 and restart Atom to record history. With the variable unset, Atom records no activity log entries. Admins can still view any history already stored.
 
 Open **Settings → History** to filter by person or API key, branch node ID, event kind, and time. The branch filter includes the node itself and its current descendants. The list opens with 50 entries. Use Load more to see older entries. CSV export includes all entries matching the applied filters. Unknown callers, such as an unauthenticated request, have no saved identity.
 

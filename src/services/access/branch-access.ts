@@ -8,6 +8,13 @@ export type BranchCaller = {
   canWrite: boolean;
 };
 
+export type CardActor = Pick<BranchCaller, "subject" | "id" | "keyId">;
+
+export function cardActorIds(caller?: CardActor): [string | null, string | null] {
+  return [caller?.subject === "user" ? caller.id : null,
+    caller?.subject === "key" ? caller.id : caller?.keyId ?? null];
+}
+
 export type AccessLevel = "none" | "read" | "write";
 
 function applicableGrantsSql(caller: BranchCaller, grants: "branch_grants" | "projected_grants" = "branch_grants") {

@@ -104,6 +104,7 @@ export async function agentKeyPreHandler(req: FastifyRequest, reply: FastifyRepl
     const user = payload.id === "bypass" && isAuthBypassEnabled()
       ? {
           id: "bypass",
+          access_scope: "all" as const,
           email: "bypass@local",
           display_name: "Bypass Admin",
           role: "admin" as const,
@@ -114,7 +115,7 @@ export async function agentKeyPreHandler(req: FastifyRequest, reply: FastifyRepl
 
     req.jwtUser = toJwtUser(user, payload);
     req.agentScope = user.role === "admin" || user.role === "editor" ? "write" : "read";
-    if ("access_scope" in user) {
+    if (user.id !== "bypass") {
       req.mutationCaller = { subject: "user", id: user.id, accessScope: user.role === "admin" ? "all" : user.access_scope ?? "all", canWrite: req.agentScope === "write" };
     }
     if (req.mutationCaller?.accessScope === "branches") {
