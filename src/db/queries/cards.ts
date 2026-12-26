@@ -37,8 +37,8 @@ export async function insertCard(
   creator?: { subject: "user" | "key"; id: string },
 ): Promise<Card> {
   const id = crypto.randomUUID();
-  const creatorColumns = creator ? ", created_by_user_id, created_by_key_id" : "";
-  const creatorParameters = creator ? ", $12, $13" : "";
+  const creatorColumns = creator ? ", created_by_user_id, created_by_key_id, updated_by_user_id, updated_by_key_id" : "";
+  const creatorParameters = creator ? ", $12, $13, $14, $15" : "";
   const result = await db.query(
     `INSERT INTO cards (id, card_type, title, content, tags, "references", content_timestamp, source_type, source_ref, created_by, updated_by${creatorColumns})
      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11${creatorParameters})
@@ -55,7 +55,8 @@ export async function insertCard(
       input.source_ref ?? null,
       agentId ?? null,
       agentId ?? null,
-      ...(creator ? [creator.subject === "user" ? creator.id : null, creator.subject === "key" ? creator.id : null] : []),
+      ...(creator ? [creator.subject === "user" ? creator.id : null, creator.subject === "key" ? creator.id : null,
+        creator.subject === "user" ? creator.id : null, creator.subject === "key" ? creator.id : null] : []),
     ]
   );
   return rowToCard(result.rows[0]);
@@ -98,7 +99,8 @@ export async function updateCardById(
   input: UpdateCardInput,
   contentChanged: boolean,
   agentId?: string,
-  expectedVersion?: number
+  expectedVersion?: number,
+  caller?: { subject: "user" | "key"; id: string },
 ): Promise<UpdateCardResult> {
   const sets: string[] = [];
   const values: unknown[] = [];
@@ -163,6 +165,9 @@ export async function updateCardById(
        END`
     );
   }
+
+  sets.push(`updated_by_user_id = $${idx++}`, `updated_by_key_id = $${idx++}`);
+  values.push(caller?.subject === "user" ? caller.id : null, caller?.subject === "key" ? caller.id : null);
 
   // bump version
   sets.push(`version = version + 1`);

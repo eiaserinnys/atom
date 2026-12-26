@@ -1,3 +1,4 @@
+import { recordRevision } from "./history/card-revisions.js";
 import { recordChange } from "./history/writer.js";
 import { randomUUID } from "node:crypto";
 import { selectCardById } from "../db/queries/cards.js";
@@ -127,6 +128,7 @@ export async function decideMoveRequest(
     if (decision === "approved" && !reason) {
       const { key } = await resolvePositionKey(db, request.destination_node_id, request.node_id, {});
       previousParent = (await selectNodeById(db, request.node_id))?.parent_node_id ?? null;
+      await recordRevision(db, { kind: "move", nodeId: request.node_id, parent: request.destination_node_id }, caller);
       moved = await moveNode(db, request.node_id, request.destination_node_id, key);
     }
     const resolved = await resolveMoveRequest(db, id, reason ? "closed" : decision, caller.subject === "user" ? caller.id : null, reason);

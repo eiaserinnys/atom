@@ -1,3 +1,4 @@
+import { recordRevision } from "./history/card-revisions.js";
 import { recordChange } from "./history/writer.js";
 import { readDatabase } from "./access/read-database.js";
 import type { BranchCaller } from "./access/branch-access.js";
@@ -383,6 +384,7 @@ export async function moveNode(
       to: opts.to,
       position: opts.position,
     }, caller);
+    await recordRevision(client, { kind: "move", nodeId, parent: effectiveParent }, caller);
     const node = await moveNodeQuery(client, nodeId, effectiveParent, key);
     if (node) await recordChange(client, "move_node", caller, nodeId);
     return { oldNode, effectiveParent, node, warnings };

@@ -1,3 +1,4 @@
+import { recordRevision } from "./history/card-revisions.js";
 import type { BranchCaller } from "./access/branch-access.js";
 import { requireBranchWrite, requireCardHome, requireNodeWrite, requireVisibleParent } from "./access/write-access.js";
 import { insertCard } from "../db/queries/cards.js";
@@ -140,6 +141,7 @@ export async function processBatchCreates({
       (ids) => requireBranchWrite(db, caller, ids),
     );
 
+    await recordRevision(db, { kind: "create", cardId: card.id }, caller);
     tempIdToNodeId.set(item.temp_id, node.id);
     result.created.push({
       temp_id: item.temp_id,

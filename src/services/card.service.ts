@@ -1,3 +1,4 @@
+import { recordRevision } from "./history/card-revisions.js";
 import { recordChange, historyDays } from "./history/writer.js";
 import { readDatabase } from "./access/read-database.js";
 import { lockTreeStructure } from "../db/queries/tree-lock.js";
@@ -66,6 +67,7 @@ export async function createCard(
       false,
       (ids) => requireBranchWrite(client, caller, ids),
     );
+    await recordRevision(client, { kind: "create", cardId: card.id }, caller);
     const scoped = readDatabase({ dbType: getDb().dbType, query: client.query.bind(client) }, caller);
     const visibleCard = caller?.accessScope === "branches" ? await selectCardById(scoped, card.id) : card;
     await recordChange(client, "create_card", caller, node.id);
@@ -125,22 +127,21 @@ export async function updateCard(
   assertUuidArray("references", input.references);
   const contentChanged = input.content !== undefined;
   const scoped = caller?.accessScope === "branches";
-  const result = scoped || historyDays() !== undefined
-    ? await getDb().transaction(async (client) => {
-      let references = input.references;
-      if (scoped) {
-        await lockTreeStructure(client);
-        await requireCardHome(client, caller, id, true);
-        references = await preserveHiddenReferences(client, caller, id, input.references);
-      }
-      const updated = await updateCardById(client, id, { ...input, references }, contentChanged, agentId ?? undefined, expectedVersion);
-      if (updated && !updated.conflict && historyDays() !== undefined) {
-        const home = (await selectNodesByCardId(client, id)).find(node => !node.is_symlink);
-        await recordChange(client, "update_card", caller, home?.id);
-      }
-      return updated;
-    })
-    : await updateCardById(getDb(), id, input, contentChanged, agentId ?? undefined, expectedVersion);
+  const result = await getDb().transaction(async (client) => {
+    await lockTreeStructure(client);
+    let references = input.references;
+    if (scoped) {
+      await requireCardHome(client, caller, id, true);
+      references = await preserveHiddenReferences(client, caller, id, input.references);
+    }
+    await recordRevision(client, { kind: "edit", cardId: id, expectedVersion }, caller);
+    const updated = await updateCardById(client, id, { ...input, references }, contentChanged, agentId ?? undefined, expectedVersion, caller);
+    if (updated && !updated.conflict && historyDays() !== undefined) {
+      const home = (await selectNodesByCardId(client, id)).find(node => !node.is_symlink);
+      await recordChange(client, "update_card", caller, home?.id);
+    }
+    return updated;
+  });
 
   if (!result) return null;
   if (result.conflict) return result;
