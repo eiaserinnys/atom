@@ -246,7 +246,7 @@ async function copyAgents(sqliteDb: SqliteMigrationDatabase, tx: Queryable): Pro
       `INSERT INTO agents (id, agent_id, secret_hash, display_name, is_active, created_by, created_at, scope, access_scope, api_managed, owner_user_id)
        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, COALESCE($9, 'all'), COALESCE($10, false), $11)
        ON CONFLICT (id) DO UPDATE SET access_scope = COALESCE($9, agents.access_scope),
-         api_managed = COALESCE($10, agents.api_managed), owner_user_id = EXCLUDED.owner_user_id`,
+         api_managed = COALESCE($10, agents.api_managed), owner_user_id = COALESCE(EXCLUDED.owner_user_id, agents.owner_user_id)`,
       [
         a['id'],
         a['agent_id'],

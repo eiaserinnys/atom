@@ -244,7 +244,7 @@ it("replaces a same-email seed with the SQLite user and preserves existing permi
   await pg.query("INSERT INTO branch_grants (id, node_id, user_id, level) VALUES ($1, $2, $1, 'read')", [seedUser, nodeId]);
   await pg.query("INSERT INTO user_identities (issuer, subject, user_id) VALUES ('seed', 'admin', $1)", [seedUser]);
   // The copied agent already exists in PG and refers to the seed user.
-  await pg.query("INSERT INTO agents (id, agent_id, secret_hash, created_by) VALUES ($1, 'source-agent', 'hash', $2)", [agentId, seedUser]);
+  await pg.query("INSERT INTO agents (id, agent_id, secret_hash, created_by, owner_user_id) VALUES ($1, 'source-agent', 'hash', $2, $2)", [agentId, seedUser]);
   expect(await migrate()).toEqual({ ok: true });
   expect(fs.existsSync(sqlitePath)).toBe(false);
   expect(fs.existsSync(sqlitePath + ".deprecated")).toBe(true);
@@ -261,6 +261,7 @@ it("replaces a same-email seed with the SQLite user and preserves existing permi
   expect((await pg.query("SELECT id, display_name, is_active FROM users")).rows)
     .toEqual([{ id: sourceUser, display_name: "Source admin", is_active: false }]);
   expect((await pg.query("SELECT created_by FROM agents")).rows).toEqual([{ created_by: sourceUser }]);
+  expect((await pg.query("SELECT owner_user_id FROM agents")).rows).toEqual([{ owner_user_id: sourceUser }]);
   expect((await pg.query("SELECT id, card_id FROM tree_nodes")).rows).toEqual([{ id: nodeId, card_id: cardId }]);
   for (const table of ["branch_grants", "group_members", "user_identities"]) {
     expect((await pg.query(`SELECT user_id FROM ${table} WHERE user_id = $1`, [sourceUser])).rows)
