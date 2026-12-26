@@ -66,18 +66,18 @@ describe.each(["postgres", "sqlite"] as const)("owner-bound keys on %s", backend
           await request(keys, admin, 404, { ...input, owner_user_id: randomUUID() });
           const key = JSON.parse(await request(keys, admin, 201, input));
           const auth = { "x-api-key": key.secret };
-          const wholeTree = { subject: "user", id: owner.id, accessScope: "all", canWrite: true } as const;
-          expect((await listMoveRequests(wholeTree)).enabled).toBe(false);
-          const ordinary = JSON.parse(await request(keys, admin, 201, {
-            agent_id: "branch-reader", name: "Branch reader", scope: "read", access_scope: "branches",
-          }));
-          expect((await listMoveRequests(wholeTree)).enabled).toBe(true);
           const readOnly = JSON.parse(await request(keys, admin, 201, { ...input, agent_id: "reader", scope: "read" }));
           await request(keys + "/" + key.id, admin, 400, { access_scope: "all" }, "PATCH");
           expect(await request(keys, admin)).not.toContain(key.secret);
           expect(await permissionSubjectExists(db, "key", key.id)).toBe(false);
           expect(await setAccessScope(db, "key", key.id, "all")).toBe(false);
           expect((await listPermissionSubjects(db)).keys).toHaveLength(0);
+          const wholeTree = { subject: "user", id: owner.id, accessScope: "all", canWrite: true } as const;
+          expect((await listMoveRequests(wholeTree)).enabled).toBe(false);
+          const ordinary = JSON.parse(await request(keys, admin, 201, {
+            agent_id: "branch-reader", name: "Branch reader", scope: "read", access_scope: "branches",
+          }));
+          expect((await listMoveRequests(wholeTree)).enabled).toBe(true);
 
           const card = (title: string, parent_node_id?: string) =>
             createCard({ title: "orchard " + title, card_type: "knowledge", content: title, parent_node_id });
