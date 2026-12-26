@@ -58,7 +58,7 @@ export function Versions({ id, title, current, busy }: { id: string; title?: str
   const writer = (who: Writer) => [who.person, who.key_name && t('versions.key', { name: who.key_name })]
     .filter(Boolean).join(' · ') || t('versions.unknown');
   const data = history.data;
-  const choices = [current, ...(data?.items ?? []).filter(row => row.kind === 'edit').map(row => row.version)];
+  const choices = [...new Set([current, ...(left ? [left, right] : []), ...(data?.items ?? []).filter(row => row.kind === 'edit').map(row => row.version)])];
   const disabled = busy || change.isPending;
   return <section className="space-y-2 text-sm break-words">
     {data && <p className="text-muted-foreground">{t('versions.editor')} · {writer(data.editor)}</p>}

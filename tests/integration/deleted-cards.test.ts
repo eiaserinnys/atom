@@ -1,3 +1,5 @@
+import Fastify from "fastify";
+import { cardRoutes } from "../../src/api/routes/cards.js";
 import { listEmbeddingCandidates } from "../../src/db/queries/embeddings.js";
 import { eventBus, type AtomEvent } from "../../src/events/eventBus.js";
 import { randomUUID } from "node:crypto";
@@ -11,6 +13,44 @@ import { deletedCards, restoreCard, eraseVersions } from "../../src/services/his
 import { withMigration017 } from "./migration-018-fixture.js";
 
 describe.each(["postgres", "sqlite"] as const)("deleted cards on %s", backend => {
+  test("pages the dashboard list and requires confirmation before erasing", async () => {
+    await withMigration017(backend, async (db, upgrade) => {
+      await upgrade();
+      setDb(db);
+      const { id } = await ensurePasswordAdminUser(db);
+      const owner = { subject: "user", id, accessScope: "all", canWrite: true } as const;
+      const app = Fastify();
+      app.addHook("preHandler", async req => { req.mutationCaller = owner; });
+      app.register(cardRoutes);
+      try {
+        const root = await createCard({ title: "Root", card_type: "structure" });
+        for (let i = 0; i < 21; i++) {
+          await createCard({ title: "Draft " + i, card_type: "knowledge", parent_node_id: root.node_id });
+        }
+        await deleteNode(root.node_id, owner);
+        const list = async (page: number) => (await app.inject("/cards/deleted?title=draft&page=" + page)).json();
+        const first = await list(1);
+        expect(first.items).toHaveLength(20);
+        expect(first.more).toBe(true);
+        const last = await list(2);
+        expect(last.more).toBe(false);
+        expect(last.items).toHaveLength(1);
+        expect(new Set([...first.items, ...last.items].map(row => row.id)).size).toBe(21);
+        const [item] = last.items;
+        expect(item).toMatchObject({ missing: true, place: "Root" });
+        expect(JSON.stringify(item)).not.toContain(root.node_id);
+        expect(item).not.toHaveProperty("had_own_grants");
+        const url = "/cards/" + item.id;
+        expect((await app.inject({ method: "POST", url: url + "/versions/erase" })).statusCode).toBe(400);
+        expect((await app.inject({ method: "POST", url: url + "/restore", payload: { parent_node_id: null } })).statusCode).toBe(200);
+        expect((await app.inject({ method: "POST", url: url + "/versions/erase", payload: { confirm: true } })).statusCode).toBe(200);
+        const versions = (await app.inject(url + "/versions")).json();
+        expect(versions.items.map((row: { kind: string }) => row.kind)).toEqual(["erase", "restore", "create"]);
+      } finally {
+        await app.close();
+      }
+    });
+  });
   test("restores identity, metadata, search and history repeatedly until expiry or erasure", async () => {
     await withMigration017(backend, async (db, upgrade) => {
       await upgrade();
@@ -100,8 +140,10 @@ describe.each(["postgres", "sqlite"] as const)("deleted cards on %s", backend =>
       const nested = await make("Nested", locked.node_id);
       await deleteNode(locked.node_id, owner);
       await hidden(locked);
+      expect((await deletedCards(owner, "Locked")).items).toMatchObject([{ warning: true }]);
       await restoreCard(locked.card.id, owner);
       await hidden(nested);
+      expect((await deletedCards(owner, "Nested")).items).toMatchObject([{ warning: true }]);
       await expect(eraseVersions(nested.card.id, editor)).rejects.toMatchObject({ statusCode: 403 });
       const deeper = await make("Deeper", shared.node_id);
       for (const scenario of ["deeper", "direct", "removed", "inherited", "denied"]) {
