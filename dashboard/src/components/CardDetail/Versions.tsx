@@ -34,6 +34,7 @@ export function Versions({ id, current, busy }: { id: string; current: number; b
   const client = useQueryClient();
   const [left, setLeft] = useState<number>();
   const [right, setRight] = useState(current);
+  const [expected, setExpected] = useState(current);
   const toggle = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
   const history = useQuery({ queryKey: ['versions', id, current], queryFn: () => versionsApi.list(id), retry: false });
@@ -43,7 +44,7 @@ export function Versions({ id, current, busy }: { id: string; current: number; b
   });
   const change = useMutation({
     mutationFn: (which: string | number) => typeof which === 'number'
-      ? versionsApi.restore(id, which, current) : versionsApi.moveBack(id, which),
+      ? versionsApi.restore(id, which, expected) : versionsApi.moveBack(id, which),
     onSuccess: async (_, which) => {
       if (typeof which === 'number') {
         setLeft(undefined);
@@ -76,7 +77,11 @@ export function Versions({ id, current, busy }: { id: string; current: number; b
           {[left, right].map((value, i) => <label key={i}>
             {t(i ? 'versions.with' : 'versions.compare')}{' '}
             <select className="bg-background border border-border p-1" value={value}
-              onChange={event => (i ? setRight : setLeft)(Number(event.target.value))}>
+              onChange={event => {
+                const version = Number(event.target.value);
+                (i ? setRight : setLeft)(version);
+                if (version === current) { setExpected(current); change.reset(); }
+              }}>
               {choices.map(n => <option key={n} value={n}>v{n}{n === current ? ' · ' + t('versions.current') : ''}</option>)}
             </select>
           </label>)}
@@ -96,7 +101,7 @@ export function Versions({ id, current, busy }: { id: string; current: number; b
           <div className="text-muted-foreground">{writer(row)} · <time dateTime={row.created_at}>
             {new Date(row.created_at).toLocaleString()}</time></div>
           {row.kind === 'edit' && <button className={button} onClick={() => {
-            setLeft(row.version); setRight(current);
+            setLeft(row.version); setRight(current); setExpected(current); change.reset();
             toggle.current?.focus();
           }}>{t('versions.view', { version: row.version })}</button>}
           {row.kind === 'move' && <p>{row.from ?? '—'} → {row.to ?? '—'}</p>}
