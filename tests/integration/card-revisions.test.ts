@@ -68,6 +68,19 @@ describe.each(["postgres", "sqlite"] as const)("card revisions on %s", backend =
           const rows = async (id: string) => (await db.query(
             "SELECT * FROM card_revisions WHERE card_id = $1 ORDER BY seq", [id],
           )).rows;
+          for (const batch of [false, true]) {
+            const { id } = (await rest("POST", "/cards", { title: "Validate", content: "before" })).json();
+            const edit = (expected_version: unknown) => {
+              const fields = { content: "after", expected_version };
+              return batch ? rest("POST", "/batch", { updates: [{ card_id: id, ...fields }] })
+                : rest("PUT", "/cards/" + id, fields);
+            };
+            expect((await edit("1")).statusCode).toBe(400);
+            expect((await rest("GET", "/cards/" + id)).json()).toMatchObject({ version: 1, content: "before" });
+            expect(await rows(id)).toHaveLength(1);
+            expect((await edit(1)).statusCode).toBe(200);
+            expect(await rows(id)).toMatchObject([{ kind: "create" }, { kind: "edit", version: 1, content: "before" }]);
+          }
           const root = (await rest("POST", "/cards", { title: "Root", card_type: "structure" })).json();
           const parent = (await rest("POST", "/cards", {
             title: "Parent", card_type: "structure", parent_node_id: root.node_id,
