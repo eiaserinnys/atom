@@ -16,9 +16,10 @@ describe.each(["postgres", "sqlite"] as const)("migration 025 on %s", (backend) 
       const cards = await read("cards"), revisions = await read("card_revisions"), nodes = await read("deleted_nodes");
       await upgrade();
       await upgrade();
-      expect(await read("cards")).toEqual(cards);
+      const empty = { last_checked_at: null, last_checked_by_user_id: null, last_checked_by_key_id: null, dispute_state: null };
+      expect(await read("cards")).toEqual(cards.map(row => ({ ...row, ...empty })));
       expect(await read("card_revisions")).toEqual(revisions.map(row => ({
-        ...row, card_created_at: null, created_by_user_id: null, created_by_key_id: null,
+        ...row, ...empty, edit_reason: null, card_created_at: null, created_by_user_id: null, created_by_key_id: null,
         created_by: null, updated_by: null, reverted_to_version: null,
       })));
       expect(await read("deleted_nodes")).toEqual(nodes.map(row => ({

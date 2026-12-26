@@ -264,7 +264,7 @@ it("returns 409 and leaves both databases unchanged while another SQLite writer 
 
 it("replaces a same-email seed with the SQLite user and preserves existing permission references", async () => {
   const pg = getIntegrationTestPool();
-  await pg.query("INSERT INTO cards (id, card_type, title) VALUES ($1, 'knowledge', 'Seed card')", [cardId]);
+  await pg.query("INSERT INTO cards (id, card_type, title, last_checked_by_user_id) VALUES ($1, 'knowledge', 'Seed card', $2)", [cardId, seedUser]);
   await pg.query("INSERT INTO tree_nodes (id, card_id) VALUES ($1, $2)", [nodeId, cardId]);
   await pg.query("INSERT INTO groups (id, name) VALUES ($1, 'Seed group')", [seedUser]);
   await pg.query("INSERT INTO group_members (group_id, user_id) VALUES ($1, $1)", [seedUser]);
@@ -289,6 +289,7 @@ it("replaces a same-email seed with the SQLite user and preserves existing permi
     .toEqual([{ id: sourceUser, display_name: "Source admin", is_active: false }]);
   expect((await pg.query("SELECT created_by FROM agents")).rows).toEqual([{ created_by: sourceUser }]);
   expect((await pg.query("SELECT owner_user_id FROM agents")).rows).toEqual([{ owner_user_id: sourceUser }]);
+  expect((await pg.query('SELECT last_checked_by_user_id FROM cards')).rows).toEqual([{ last_checked_by_user_id: sourceUser }]);
   expect((await pg.query("SELECT id, card_id FROM tree_nodes")).rows).toEqual([{ id: nodeId, card_id: cardId }]);
   for (const table of ["branch_grants", "group_members", "user_identities"]) {
     expect((await pg.query(`SELECT user_id FROM ${table} WHERE user_id = $1`, [sourceUser])).rows)
@@ -405,6 +406,12 @@ it("appends restore metadata after overlapping history and remaps the seed creat
       card_created_at,created_by_user_id,created_by_key_id,created_by,updated_by)
       VALUES (?,9,?,2,'delete',CURRENT_TIMESTAMP,?,'2025-01-01',?,?,'creator','editor')`)
       .run(cardId, cardId, nodeId, sourceUser, agentId);
+    source.prepare("UPDATE card_revisions SET edit_reason='Fix typo' WHERE kind='edit'").run();
+    for (const table of ['cards', 'card_revisions']) {
+      const where = table === 'cards' ? '' : "WHERE kind='delete'";
+      source.prepare(`UPDATE ${table} SET last_checked_at='2025-01-02T00:00:00Z', last_checked_by_user_id=?,
+        last_checked_by_key_id=?, dispute_state='disputed' ${where}`).run(sourceUser, agentId);
+    }
     source.prepare(`INSERT INTO deleted_nodes (deletion_id,node_id,card_id,position,node_created_at,journal_limit,deleted_at)
       VALUES (?,?,?,'a','2025-02-01',0,'2025-03-01')`).run(nodeId, nodeId, cardId);
   } finally {
@@ -412,9 +419,17 @@ it("appends restore metadata after overlapping history and remaps the seed creat
   }
   const pg = getIntegrationTestPool();
   try {
-    await pg.query(`INSERT INTO card_revisions (seq,card_id,version,kind,written_at,deletion_id,created_by_user_id)
-      VALUES (9,$1,1,'delete',NOW(),$2,$3)`, [cardId, seedUser, seedUser]);
+    await pg.query(`INSERT INTO card_revisions (seq,card_id,version,kind,written_at,deletion_id,created_by_user_id,last_checked_by_user_id)
+      VALUES (9,$1,1,'delete',NOW(),$2,$3,$3)`, [cardId, seedUser, seedUser]);
     expect(await migrate()).toEqual({ ok: true });
+    const fields = 'last_checked_at,last_checked_by_user_id,last_checked_by_key_id,dispute_state';
+    const checked = { last_checked_at: new Date('2025-01-02T00:00:00Z'), last_checked_by_user_id: sourceUser,
+      last_checked_by_key_id: agentId, dispute_state: 'disputed' };
+    expect((await pg.query(`SELECT ${fields} FROM cards`)).rows).toEqual([checked]);
+    expect((await pg.query(`SELECT ${fields} FROM card_revisions WHERE seq=18`)).rows).toEqual([checked]);
+    expect((await pg.query('SELECT edit_reason FROM card_revisions WHERE seq=13')).rows).toEqual([{ edit_reason: 'Fix typo' }]);
+    expect((await pg.query('SELECT last_checked_by_user_id FROM card_revisions WHERE seq=9')).rows)
+      .toEqual([{ last_checked_by_user_id: sourceUser }]);
     expect((await pg.query(`SELECT seq::int,created_by_user_id,reverted_to_version FROM card_revisions ORDER BY seq`)).rows)
       .toEqual([
         { seq: 9, created_by_user_id: sourceUser, reverted_to_version: null },

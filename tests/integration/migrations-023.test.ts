@@ -16,6 +16,7 @@ describe.each(["postgres", "sqlite"] as const)("migration 023 on %s", (backend) 
       await upgrade();
       expect((await db.query(cards)).rows).toEqual(before.map(row => ({
         ...row, updated_by_user_id: null, updated_by_key_id: null,
+        last_checked_at: null, last_checked_by_user_id: null, last_checked_by_key_id: null, dispute_state: null,
       })));
       for (const table of ["card_revisions", "deleted_nodes"]) {
         expect((await db.query(`SELECT * FROM ${table}`)).rows).toEqual([]);

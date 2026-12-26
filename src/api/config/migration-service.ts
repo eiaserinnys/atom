@@ -29,7 +29,8 @@ const permissionColumns = {
   card_revisions: ['id', 'seq', 'card_id', 'version', 'kind', 'card_type', 'title', 'content', 'references', 'tags',
     'content_timestamp', 'source_type', 'source_ref', 'author_user_id', 'author_key_id', 'actor_user_id',
     'actor_key_id', 'home_node_id', 'ancestor_ids', 'new_ancestor_ids', 'had_own_grants', 'deletion_id', 'written_at', 'created_at',
-    'card_created_at', 'created_by_user_id', 'created_by_key_id', 'created_by', 'updated_by', 'reverted_to_version'],
+    'card_created_at', 'created_by_user_id', 'created_by_key_id', 'created_by', 'updated_by', 'reverted_to_version',
+    'last_checked_at', 'last_checked_by_user_id', 'last_checked_by_key_id', 'dispute_state', 'edit_reason'],
   deleted_nodes: ['deletion_id', 'node_id', 'card_id', 'parent_node_id', 'position', 'is_symlink', 'had_own_grants',
     'node_created_at', 'journal_limit', 'deleted_at'],
   admin_keys: ['id', 'name', 'secret_hash', 'is_active', 'created_by', 'created_at', 'last_used_at'],
@@ -237,9 +238,11 @@ async function copyUsers(sqliteDb: SqliteMigrationDatabase, tx: Queryable): Prom
         ['user_identities', 'user_id'],
         ['cards', 'created_by_user_id'],
         ['cards', 'updated_by_user_id'],
+        ['cards', 'last_checked_by_user_id'],
         ['card_revisions', 'actor_user_id'],
         ['card_revisions', 'author_user_id'],
         ['card_revisions', 'created_by_user_id'],
+        ['card_revisions', 'last_checked_by_user_id'],
         ['move_requests', 'requested_by_user_id'],
         ['move_requests', 'decided_by_user_id'],
       ]) {
@@ -283,8 +286,9 @@ async function copyCards(sqliteDb: SqliteMigrationDatabase, tx: Queryable): Prom
     const refs = parseSqliteJsonArrayField(c['references']);
     const tags = parseSqliteJsonArrayField(c['tags']);
     await tx.query(
-      `INSERT INTO cards (id, card_type, title, content, "references", tags, card_timestamp, content_timestamp, source_type, source_ref, source_snapshot, version, updated_at, created_by, updated_by, created_by_user_id, created_by_key_id, updated_by_user_id, updated_by_key_id)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19)
+      `INSERT INTO cards (id, card_type, title, content, "references", tags, card_timestamp, content_timestamp, source_type, source_ref, source_snapshot, version, updated_at, created_by, updated_by, created_by_user_id, created_by_key_id, updated_by_user_id, updated_by_key_id,
+        last_checked_at, last_checked_by_user_id, last_checked_by_key_id, dispute_state)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23)
        ON CONFLICT (id) DO NOTHING`,
       [
         c['id'],
@@ -306,6 +310,10 @@ async function copyCards(sqliteDb: SqliteMigrationDatabase, tx: Queryable): Prom
         c['created_by_key_id'] ?? null,
         c['updated_by_user_id'] ?? null,
         c['updated_by_key_id'] ?? null,
+        c['last_checked_at'] ?? null,
+        c['last_checked_by_user_id'] ?? null,
+        c['last_checked_by_key_id'] ?? null,
+        c['dispute_state'] ?? null,
       ],
     );
   }
