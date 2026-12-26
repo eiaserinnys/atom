@@ -128,4 +128,117 @@ describe.each(["postgres", "sqlite"] as const)("versions on %s", backend => {
       }
     });
   });
+
+  test("a group denial on the saved path survives a former parent's move", async () => {
+    await withMigration017(backend, async (db, upgrade) => {
+      await upgrade();
+      setDb(db);
+      const user = await ensurePasswordAdminUser(db);
+      const caller = { subject: "user", id: user.id, accessScope: "branches", canWrite: true } as const;
+      const group = randomUUID();
+      await db.query("INSERT INTO groups (id, name) VALUES ($1, 'readers')", [group]);
+      await db.query("INSERT INTO group_members (group_id, user_id) VALUES ($1, $2)", [group, user.id]);
+      const folder = async (title: string, parent_node_id?: string) =>
+        (await createCard({ title, parent_node_id, card_type: "structure" })).node_id;
+      const a = await folder("A");
+      const q = await folder("Q", a);
+      const b = await folder("B");
+      await db.query("INSERT INTO branch_grants (id, node_id, group_id, level) VALUES ($1,$2,$3,'read'), ($4,$5,$6,'none')",
+        [randomUUID(), a, group, randomUUID(), q, group]);
+      await db.query("INSERT INTO branch_grants (id, node_id, user_id, level) VALUES ($1,$2,$3,'write')", [randomUUID(), b, user.id]);
+      const child = await createCard({ title: "Child", content: "secret", parent_node_id: q, card_type: "knowledge" });
+      await updateCard(child.card.id, { content: "public" });
+      await moveNode(child.node_id, { parent_node_id: b });
+      await moveNode(q, { parent_node_id: b });
+      const history = cardVersions(child.card.id, caller);
+      await expect(history.open(1)).rejects.toMatchObject({ statusCode: 404 });
+      expect((await history.list()).items).toEqual([]);
+    });
+  });
+
+  test("deeper and reordered paths respect grants on the saved folders", async () => {
+    await withMigration017(backend, async (db, upgrade) => {
+      await upgrade();
+      setDb(db);
+      const folder = async (title: string, parent_node_id?: string) =>
+        (await createCard({ title, parent_node_id, card_type: "structure" })).node_id;
+      const grant = async (id: string, node: string, level = "write") => {
+        await db.query("INSERT INTO branch_grants (id, node_id, user_id, level) VALUES ($1,$2,$3,$4)",
+          [randomUUID(), node, id, level]);
+      };
+      const editor = async (node: string) => {
+        const id = randomUUID();
+        await db.query("INSERT INTO users (id, email, role, access_scope) VALUES ($1,$2,'editor','branches')",
+          [id, id + "@example.org"]);
+        await grant(id, node);
+        return { subject: "user", id, accessScope: "branches", canWrite: true } as const;
+      };
+      const edit = async (parent_node_id: string) => {
+        const { card, node_id } = await createCard({ title: "Child", content: "before", parent_node_id, card_type: "knowledge" });
+        await updateCard(card.id, { content: "after" });
+        return { id: card.id, node: node_id };
+      };
+      const b = await folder("Original shared folder");
+      const q = await folder("Q", b);
+      const broad = await editor(b);
+      const narrow = await editor(q);
+      for (const parent of [b, await folder("Parent", b)]) {
+        const child = await edit(parent);
+        await moveNode(parent === b ? child.node : parent, { parent_node_id: q });
+        const open = cardVersions(child.id, broad);
+        const closed = cardVersions(child.id, narrow);
+        expect((await open.list()).items.some(row => row.kind === "edit")).toBe(true);
+        expect((await open.open(1)).content).toBe("before");
+        expect((await open.compare(1, 2)).changed).toEqual(["content"]);
+        expect(JSON.stringify(await closed.list())).not.toContain("Original shared folder");
+        await expect(closed.open(1)).rejects.toMatchObject({ statusCode: 404 });
+        await expect(closed.restore(1, 2)).rejects.toMatchObject({ statusCode: 404 });
+        await open.restore(1, 2);
+        expect((await getCard(child.id))?.content).toBe("before");
+      }
+
+      const outside = await folder("Outside");
+      const inherited = await editor(outside);
+      const original = await edit(b);
+      await moveNode(b, { parent_node_id: outside });
+      expect((await cardVersions(original.id, broad).open(1)).content).toBe("before");
+      await expect(cardVersions(original.id, inherited).open(1)).rejects.toMatchObject({ statusCode: 404 });
+
+      const inside = await folder("Inside", outside);
+      const nested = await edit(b);
+      await moveNode(b, { parent_node_id: inside });
+      expect((await cardVersions(nested.id, broad).open(1)).content).toBe("before");
+
+      const project = await folder("Project", outside);
+      const member = await editor(project);
+      const projectCard = await edit(project);
+      const archive = await folder("Archive");
+      const archiveReader = await editor(archive);
+      await moveNode(project, { parent_node_id: archive });
+      await expect(cardVersions(projectCard.id, member).open(1)).rejects.toMatchObject({ statusCode: 404 });
+      await expect(cardVersions(projectCard.id, archiveReader).open(1)).rejects.toMatchObject({ statusCode: 404 });
+
+      const top = await folder("New top");
+      const newcomer = await editor(top);
+      const reordered = await edit(q);
+      await moveNode(q, { parent_node_id: top });
+      await moveNode(outside, { parent_node_id: q });
+      await moveNode(reordered.node, { parent_node_id: b });
+      expect((await cardVersions(reordered.id, narrow).open(1)).content).toBe("before");
+      // B still grants write on the card, but no longer gives read on Q, the nearest saved folder.
+      await expect(cardVersions(reordered.id, broad).open(1)).rejects.toMatchObject({ statusCode: 404 });
+      await expect(cardVersions(reordered.id, newcomer).open(1)).rejects.toMatchObject({ statusCode: 404 });
+
+      const blocked = await folder("Blocked", top);
+      const allowed = await folder("Allowed", blocked);
+      await grant(newcomer.id, blocked, "none");
+      await grant(newcomer.id, allowed);
+      const restricted = await edit(blocked);
+      await moveNode(restricted.node, { parent_node_id: allowed });
+      const history = cardVersions(restricted.id, newcomer);
+      await expect(history.open(1)).rejects.toMatchObject({ statusCode: 404 });
+      await moveNode(blocked, { parent_node_id: outside });
+      await expect(history.open(1)).rejects.toMatchObject({ statusCode: 404 });
+    });
+  });
 });
