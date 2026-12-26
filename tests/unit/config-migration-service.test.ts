@@ -43,7 +43,14 @@ function makeFakeDb(txQuery: Queryable["query"] = async () => ({ rows: [], rowCo
       db.transactionCalls += 1;
       operationLog.push("pg.begin");
       try {
-        const result = await fn({ query: txQuery });
+        const result = await fn({
+          async query(sql, values) {
+            if (sql === "SET LOCAL TIME ZONE 'UTC'") {
+              return { rows: [], rowCount: null, command: "SET", oid: 0, fields: [] };
+            }
+            return txQuery(sql, values);
+          },
+        });
         operationLog.push("pg.commit");
         return result;
       } catch (err) {

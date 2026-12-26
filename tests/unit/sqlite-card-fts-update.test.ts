@@ -73,12 +73,15 @@ describe("SQLite card updates keep the full-text index in step", () => {
 
   it("still stamps updated_at on updates that do not set it", async () => {
     const card = await create("Stamped", "kumquat");
+    const sentinel = "2000-01-01T00:00:00Z";
     await getDb().query(`UPDATE cards SET updated_at = '2000-01-01 00:00:00' WHERE id = $1`, [card.id]);
+    expect((await selectCardById(getDb(), card.id))?.updated_at).toBe(sentinel);
 
     await updateCardById(getDb(), card.id, { content: "loquat" }, true);
 
     const stored = await selectCardById(getDb(), card.id);
-    expect(stored?.updated_at).not.toBe("2000-01-01 00:00:00");
+    expect(stored).toEqual(expect.objectContaining({ updated_at: expect.any(String) }));
+    expect(stored?.updated_at).not.toBe(sentinel);
   });
 });
 
