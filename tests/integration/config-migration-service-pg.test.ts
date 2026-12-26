@@ -367,3 +367,39 @@ it("copies last editors, ordered revisions and deleted positions, then continues
     await pg.query("DELETE FROM card_revisions WHERE card_id=$1", [cardId]);
   }
 });
+
+it("appends restore metadata after overlapping history and remaps the seed creator", async () => {
+  const source = new Database(sqlitePath);
+  try {
+    source.prepare(`INSERT INTO card_revisions (id,seq,card_id,version,kind,written_at,reverted_to_version)
+      VALUES (?,4,?,2,'edit',CURRENT_TIMESTAMP,1)`).run(nodeId, cardId);
+    source.prepare(`INSERT INTO card_revisions (id,seq,card_id,version,kind,written_at,deletion_id,
+      card_created_at,created_by_user_id,created_by_key_id,created_by,updated_by)
+      VALUES (?,9,?,2,'delete',CURRENT_TIMESTAMP,?,'2025-01-01',?,?,'creator','editor')`)
+      .run(cardId, cardId, nodeId, sourceUser, agentId);
+    source.prepare(`INSERT INTO deleted_nodes (deletion_id,node_id,card_id,position,node_created_at,journal_limit,deleted_at)
+      VALUES (?,?,?,'a','2025-02-01',0,'2025-03-01')`).run(nodeId, nodeId, cardId);
+  } finally {
+    source.close();
+  }
+  const pg = getIntegrationTestPool();
+  try {
+    await pg.query(`INSERT INTO card_revisions (seq,card_id,version,kind,written_at,deletion_id,created_by_user_id)
+      VALUES (9,$1,1,'delete',NOW(),$2,$3)`, [cardId, seedUser, seedUser]);
+    expect(await migrate()).toEqual({ ok: true });
+    expect((await pg.query(`SELECT seq::int,created_by_user_id,reverted_to_version FROM card_revisions ORDER BY seq`)).rows)
+      .toEqual([
+        { seq: 9, created_by_user_id: sourceUser, reverted_to_version: null },
+        { seq: 13, created_by_user_id: null, reverted_to_version: 1 },
+        { seq: 18, created_by_user_id: sourceUser, reverted_to_version: null },
+      ]);
+    expect((await pg.query(`SELECT card_created_at='2025-01-01' AS kept,created_by_key_id,created_by,updated_by
+      FROM card_revisions WHERE seq=18`)).rows)
+      .toEqual([{ kept: true, created_by_key_id: agentId, created_by: "creator", updated_by: "editor" }]);
+    expect((await pg.query(`SELECT node_created_at='2025-02-01' AS kept,journal_limit,deleted_at='2025-03-01' AS dated
+      FROM deleted_nodes WHERE deletion_id=$1`, [nodeId])).rows).toEqual([{ kept: true, journal_limit: 0, dated: true }]);
+  } finally {
+    await pg.query("DELETE FROM deleted_nodes WHERE deletion_id=$1", [nodeId]);
+    await pg.query("DELETE FROM card_revisions WHERE card_id=$1", [cardId]);
+  }
+});
