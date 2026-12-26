@@ -9,6 +9,7 @@ import { getDb } from "../db/client.js";
 import {
   CARD_COLUMNS,
   CARD_COLUMN_LIST,
+  hasRevisionColumns,
   insertCard,
   rowToCard,
   selectCardById,
@@ -134,8 +135,11 @@ export async function updateCard(
       await requireCardHome(client, caller, id, true);
       references = await preserveHiddenReferences(client, caller, id, input.references);
     }
-    await recordRevision(client, { kind: "edit", cardId: id, expectedVersion }, caller);
-    const updated = await updateCardById(client, id, { ...input, references }, contentChanged, agentId ?? undefined, expectedVersion, caller);
+    const revisions = await hasRevisionColumns(client, getDb().dbType);
+    if (revisions) await recordRevision(client, { kind: "edit", cardId: id, expectedVersion }, caller);
+    const updated = await updateCardById(
+      client, id, { ...input, references }, contentChanged, agentId ?? undefined, expectedVersion, revisions ? caller : null,
+    );
     if (updated && !updated.conflict && historyDays() !== undefined) {
       const home = (await selectNodesByCardId(client, id)).find(node => !node.is_symlink);
       await recordChange(client, "update_card", caller, home?.id);

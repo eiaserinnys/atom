@@ -4,6 +4,8 @@
 
 Atom always keeps card versions and deleted tree positions for 30 days. Recording starts with the first change after installation or upgrade. Earlier versions are not backfilled. Cleanup runs at startup and daily on PostgreSQL and SQLite. There is no count limit or off switch. `HISTORY_DAYS` only controls the activity log.
 
+A deletion group ties deleted cards to their tree positions. Delete and restore records use the original group ID. Permanent erasure removes the restore data, so its per-card record keeps the actor and time without the group ID. Keeping that ID would still link erased cards to one another without helping anyone restore them.
+
 ## Activity log
 
 Set `HISTORY_DAYS` to an integer from 1 through 3650 and restart Atom to record history. With the variable unset, Atom records no activity log entries. Admins can still view any history already stored.

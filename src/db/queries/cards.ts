@@ -93,6 +93,15 @@ export type UpdateCardResult =
   | { conflict: true; actualVersion: number }
   | null;
 
+// Single-user clients can edit before the upgrade. Check the card schema,
+// never the presence of the history table: losing that table must fail a write.
+export async function hasRevisionColumns(db: Queryable, engine: "postgres" | "sqlite") {
+  const sql = engine === "postgres"
+    ? "SELECT 1 FROM pg_attribute WHERE attrelid = 'cards'::regclass AND attname = 'updated_by_user_id' AND NOT attisdropped"
+    : "SELECT 1 FROM pragma_table_info('cards') WHERE name = 'updated_by_user_id'";
+  return (await db.query(sql)).rows.length > 0;
+}
+
 export async function updateCardById(
   db: Queryable,
   id: string,
@@ -100,7 +109,7 @@ export async function updateCardById(
   contentChanged: boolean,
   agentId?: string,
   expectedVersion?: number,
-  caller?: { subject: "user" | "key"; id: string },
+  caller?: { subject: "user" | "key"; id: string } | null,
 ): Promise<UpdateCardResult> {
   const sets: string[] = [];
   const values: unknown[] = [];
@@ -166,8 +175,11 @@ export async function updateCardById(
     );
   }
 
-  sets.push(`updated_by_user_id = $${idx++}`, `updated_by_key_id = $${idx++}`);
-  values.push(caller?.subject === "user" ? caller.id : null, caller?.subject === "key" ? caller.id : null);
+  // null indicates a pre-upgrade schema. An unknown editor clears both IDs.
+  if (caller !== null) {
+    sets.push(`updated_by_user_id = $${idx++}`, `updated_by_key_id = $${idx++}`);
+    values.push(caller?.subject === "user" ? caller.id : null, caller?.subject === "key" ? caller.id : null);
+  }
 
   // bump version
   sets.push(`version = version + 1`);
