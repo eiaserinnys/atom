@@ -142,6 +142,58 @@ describe('CardDetail edit version tracking', () => {
     expect(container.textContent).not.toContain('Original body');
   });
 
+  test('saving the title leaves the body reason intact through a switch to a closed editor', async () => {
+    cacheSecondCard();
+    click(container.querySelector(`[aria-label="${english.card.edit_title}"]`)!);
+    click(container.querySelector(`[aria-label="${english.card.edit_content}"]`)!);
+    const reasons = () => container.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>(
+      `[aria-label="${english.card.reason}"]`);
+    setInput(reasons()[0], 'Title explanation');
+    setInput(reasons()[1], 'Body explanation');
+    await select('node-2');
+    expect(reasons()).toHaveLength(0);
+    await select('node-1');
+    expect(Array.from(reasons(), el => el.value)).toEqual(['Title explanation', 'Body explanation']);
+    await act(async () => {
+      click([...container.querySelectorAll('button')].find(el => el.textContent === english.common.save)!);
+      await new Promise(resolve => setTimeout(resolve, 0));
+    });
+    expect(JSON.parse(vi.mocked(fetch).mock.calls.at(-1)![1]!.body as string).edit_reason).toBe('Title explanation');
+    expect(Array.from(reasons(), el => el.value)).toEqual(['Body explanation']);
+  });
+
+  test.each(['title', 'content'] as const)('keeps each %s reason with its own card across switches', async field => {
+    cacheSecondCard();
+    const label = field === 'title' ? english.card.edit_title : english.card.edit_content;
+    const edit = () => click(container.querySelector(`[aria-label="${label}"]`)!);
+    const reason = () => container.querySelector<HTMLInputElement | HTMLTextAreaElement>(
+      `[aria-label="${english.card.reason}"]`)!;
+    const button = (name: string) => [...container.querySelectorAll('button')].find(el => el.textContent === name)!;
+    edit();
+    setInput(container.querySelector(field === 'title' ? 'input' : 'textarea')!, 'Edited A');
+    setInput(reason(), 'Reason A');
+    await select('node-2');
+    edit();
+    expect(reason().value).toBe('');
+    setInput(reason(), 'Reason B');
+    await select('node-1');
+    expect(reason().value).toBe('Reason A');
+    await act(async () => {
+      click(button(english.common.save));
+      await new Promise(resolve => setTimeout(resolve, 0));
+    });
+    const [url, init] = vi.mocked(fetch).mock.calls.at(-1)!;
+    expect(url).toBe('/cards/card-1');
+    expect(JSON.parse(init!.body as string)).toEqual({ [field]: 'Edited A', edit_reason: 'Reason A', expected_version: 1 });
+    edit();
+    expect(reason().value).toBe('');
+    await select('node-2');
+    expect(reason().value).toBe('Reason B');
+    click(button(english.common.cancel));
+    edit();
+    expect(reason().value).toBe('');
+  });
+
   test('card switches isolate title, body and journal drafts and restore them on return', async () => {
     cacheSecondCard();
     click(container.querySelector(`[aria-label="${english.card.edit_title}"]`)!);

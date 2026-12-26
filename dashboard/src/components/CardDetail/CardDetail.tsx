@@ -22,8 +22,10 @@ interface CardDetailProps {
 interface EditDraft {
   editingTitle: boolean;
   titleDraft: string;
+  titleReason: string;
   editingContent: boolean;
   contentDraft: string;
+  contentReason: string;
   editBaseVersion: number | null;
   versionConflict: boolean;
   saving: boolean;
@@ -38,7 +40,7 @@ interface JournalLimitDraft {
 }
 
 const emptyDraft: EditDraft = {
-  editingTitle: false, titleDraft: '', editingContent: false, contentDraft: '', editBaseVersion: null,
+  editingTitle: false, titleDraft: '', titleReason: '', editingContent: false, contentDraft: '', contentReason: '', editBaseVersion: null,
   versionConflict: false, saving: false,
   saveErrors: { title: null, content: null },
 };
@@ -133,6 +135,7 @@ export function CardDetail({ nodeId, verdict }: CardDetailProps) {
         return {
           ...current,
           editingTitle: keepTitleEditor,
+          titleReason: keepTitleEditor ? current.titleReason : '',
           versionConflict: false,
           editBaseVersion: keepTitleEditor ? updatedCard.version
             : current.editingContent ? responseVersionIsNext ? updatedCard.version : current.editBaseVersion
@@ -147,6 +150,7 @@ export function CardDetail({ nodeId, verdict }: CardDetailProps) {
         return {
           ...current,
           editingContent: keepContentEditor,
+          contentReason: keepContentEditor ? current.contentReason : '',
           versionConflict: false,
           editBaseVersion: keepContentEditor ? updatedCard.version
             : current.editingTitle ? responseVersionIsNext ? updatedCard.version : current.editBaseVersion
@@ -178,7 +182,7 @@ export function CardDetail({ nodeId, verdict }: CardDetailProps) {
   const startTitleEdit = () => {
     if (!card) return;
     clearSaveError('title');
-    updateDraft(current => ({ ...current, titleDraft: card.title, editingTitle: true,
+    updateDraft(current => ({ ...current, titleDraft: card.title, titleReason: '', editingTitle: true,
       editBaseVersion: current.editingContent ? current.editBaseVersion : card.version,
       versionConflict: current.editingContent && current.versionConflict }));
   };
@@ -186,7 +190,7 @@ export function CardDetail({ nodeId, verdict }: CardDetailProps) {
   const startContentEdit = () => {
     if (!card) return;
     clearSaveError('content');
-    updateDraft(current => ({ ...current, contentDraft: card.content ?? '', editingContent: true,
+    updateDraft(current => ({ ...current, contentDraft: card.content ?? '', contentReason: '', editingContent: true,
       editBaseVersion: current.editingTitle ? current.editBaseVersion : card.version,
       versionConflict: current.editingTitle && current.versionConflict }));
   };
@@ -247,15 +251,19 @@ export function CardDetail({ nodeId, verdict }: CardDetailProps) {
               editingTitle={editingTitle}
               titleDraft={titleDraft}
               setTitleDraft={titleDraft => updateDraft(current => ({ ...current, titleDraft }))}
+              titleReason={draft.titleReason}
+              setTitleReason={titleReason => updateDraft(current => ({ ...current, titleReason }))}
               onStartTitleEdit={startTitleEdit}
-              onSaveTitle={reason => { clearSaveError('title'); void saveTitle(card.id, titleDraft, reason); }}
-              onCancelTitle={() => { clearSaveError('title'); updateDraft(current => ({ ...current, editingTitle: false, editBaseVersion: current.editingContent ? current.editBaseVersion : null, versionConflict: current.editingContent && current.versionConflict })); }}
+              onSaveTitle={() => { clearSaveError('title'); void saveTitle(card.id, titleDraft, draft.titleReason || undefined); }}
+              onCancelTitle={() => { clearSaveError('title'); updateDraft(current => ({ ...current, editingTitle: false, titleReason: '', editBaseVersion: current.editingContent ? current.editBaseVersion : null, versionConflict: current.editingContent && current.versionConflict })); }}
               editingContent={editingContent}
               contentDraft={contentDraft}
               setContentDraft={contentDraft => updateDraft(current => ({ ...current, contentDraft }))}
+              contentReason={draft.contentReason}
+              setContentReason={contentReason => updateDraft(current => ({ ...current, contentReason }))}
               onStartContentEdit={startContentEdit}
-              onSaveContent={reason => { clearSaveError('content'); void saveContent(card.id, contentDraft, reason); }}
-              onCancelContent={() => { clearSaveError('content'); updateDraft(current => ({ ...current, editingContent: false, editBaseVersion: current.editingTitle ? current.editBaseVersion : null, versionConflict: current.editingTitle && current.versionConflict })); }}
+              onSaveContent={() => { clearSaveError('content'); void saveContent(card.id, contentDraft, draft.contentReason || undefined); }}
+              onCancelContent={() => { clearSaveError('content'); updateDraft(current => ({ ...current, editingContent: false, contentReason: '', editBaseVersion: current.editingTitle ? current.editBaseVersion : null, versionConflict: current.editingTitle && current.versionConflict })); }}
             />
             {node.access_level === 'write' && <Versions title={card.title} key={card.id} id={card.id} current={card.version}
               onEraseRefresh={() => { void refetch(); }}
