@@ -1,3 +1,4 @@
+import { cardCheckDays } from "../services/card-freshness.js";
 import { getDashboardAdminPassword, oidcRequiredKeys, oidcEnabled, passwordLoginEnabled, resolveAuthMode } from "./auth-mode.js";
 
 export type StartupEnvironment = Record<string, string | undefined>;
@@ -6,6 +7,7 @@ export type StartupFailureReason =
   | "oauth_and_bypass"
   | "password_and_bypass"
   | "no_login_method"
+  | "invalid_card_check_days"
   | "missing_keys";
 
 /** One reason the next start would refuse: the console sentence, the kind of reason, and the key names involved (never values). */
@@ -48,6 +50,11 @@ export function inspectStartupConfig(env: StartupEnvironment, source: StartupCon
   const hasOAuthProvider = providerRequirements.length > 0;
   const bypassConfigured = env["AUTH_BYPASS"] === "1";
   const failures: StartupFailure[] = [];
+  try {
+    cardCheckDays(env);
+  } catch (error) {
+    failures.push({ reason: "invalid_card_check_days", keys: ["CARD_CHECK_DAYS"], message: (error as Error).message });
+  }
 
   if (hasOAuthProvider && bypassConfigured) {
     failures.push({

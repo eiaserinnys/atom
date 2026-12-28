@@ -109,6 +109,7 @@
       "no_login_method": "ログイン方法が一つも残りません。管理者パスワードか OAuth プロバイダーを設定してください。",
       "oauth_and_bypass": "ローカル用のバイパス(AUTH_BYPASS)は OAuth プロバイダーと併用できません。",
       "password_and_bypass": "ローカル用のバイパス(AUTH_BYPASS)は管理者パスワードと併用できません。",
+      "invalid_card_check_days": "CARD_CHECK_DAYS — 1～3650 の整数を入力してください。",
       "missing_keys": "必要な設定が不足しています: {{keys}}。"
     },
     "failed": "処理できませんでした。しばらくしてからもう一度お試しください。",
@@ -446,6 +447,7 @@
     "reconnect_timeout": "再起動に失敗した可能性があります。手動で確認してください。"
   },
   "auth": {
+    "card_check_days": "カードの確認間隔（日） (1–3650)",
     "password_section": "管理者パスワード",
     "password_current": "現在のパスワード",
     "password_new": "新しいパスワード",

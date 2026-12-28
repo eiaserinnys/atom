@@ -120,3 +120,11 @@ The preview includes `changes` with effective branch access before and after, lo
 A successful apply returns the preview it applied. If the description or current permission state has changed, Atom returns 409 with a fresh `preview` and leaves permissions as they were. Review that response before retrying. Malformed or repeated entries, a different issuer, and descriptions without an Admin are rejected with 400. A concurrent apply or a result without an active Admin returns 409. The permission writes and the apply summary in activity history commit together.
 
 The bulk description accepts Soulstream's `owner@local` address and reports `reserved_owner_email` for it. Atom reserves that address for its password account and skips provisioning or takeover. For other email conflicts, `can_take_over: true` identifies an unlinked account eligible for explicit takeover in a fresh preview.
+
+## Card access
+
+Send `POST /api/admin/v1/card-access` with an admin key and a JSON object containing `card_ids`, an array of 1 to 20 card UUIDs.
+
+The response contains `cards` in request order. Each entry has `card_id`, `found`, `readers` and `writers`. Top-level `readers` and `writers` contain only people who can read or write every requested card, respectively. An unknown ID has `found: false` and empty lists, so both intersections are empty.
+
+Each person has an Atom `id` and an `identities` array of confirmed `issuer` and `subject` pairs. Disabled accounts are omitted. No emails or card content are returned. As with direct card access, any readable home grants a read. A symlink alone grants no access. Writes follow the home used by `check_card`.

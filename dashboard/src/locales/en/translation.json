@@ -236,6 +236,7 @@
       "no_login_method": "Every login method has been removed. Set an admin password or an OAuth provider.",
       "oauth_and_bypass": "Local bypass (AUTH_BYPASS) cannot be combined with an OAuth provider.",
       "password_and_bypass": "Local bypass (AUTH_BYPASS) cannot be combined with an admin password.",
+      "invalid_card_check_days": "CARD_CHECK_DAYS — Enter a whole number from 1 to 3650.",
       "missing_keys": "Missing required settings: {{keys}}."
     },
     "failed": "Something went wrong. Please try again in a moment.",
@@ -580,6 +581,7 @@
     "save_url": "Save URL"
   },
   "auth": {
+    "card_check_days": "Card check interval in days (1–3650)",
     "google_section": "Google OAuth",
     "slack_section": "Slack OAuth",
     "client_id": "Client ID",

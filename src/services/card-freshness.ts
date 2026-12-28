@@ -1,7 +1,16 @@
 import type { Queryable } from "../db/adapter.js";
 import { getDb } from "../db/client.js";
 
-export const CHECK_INTERVAL_DAYS = 180;
+export function cardCheckDays(env: Record<string, string | undefined> = process.env): number {
+  const value = env.CARD_CHECK_DAYS;
+  if (value === undefined || value.trim() === "") return 180;
+  const days = Number(value);
+  if (!/^\d+$/.test(value) || days < 1 || days > 3650) {
+    throw new Error("CARD_CHECK_DAYS must be an integer from 1 to 3650");
+  }
+  return days;
+}
+
 export const CHECK_COLUMNS = ", last_checked_at, last_checked_by_user_id, last_checked_by_key_id, dispute_state";
 
 export async function hasCheckColumns(db: Queryable, engine = getDb().dbType) {

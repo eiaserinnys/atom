@@ -30,6 +30,7 @@ const routeRules = {
     "GET /api/system/status", "POST /api/system/restart",
   ],
   adminKey: [
+    "POST /api/admin/v1/card-access",
     "GET /api/admin/v1/status", "GET /api/admin/v1/nodes",
     "GET /api/admin/v1/people", "POST /api/admin/v1/people", "PATCH /api/admin/v1/people/:id",
     "GET /api/admin/v1/groups", "POST /api/admin/v1/groups", "PATCH /api/admin/v1/groups/:id",
@@ -78,6 +79,6 @@ export function assertRouteAccessRule({ method, url }: Pick<RouteOptions, "metho
 
 export function isReadRoute(method: string, url: string): boolean {
   if (method === "GET" && (url.startsWith("/api/admin/v1/") || url === "/api/config/admin-keys")) return true;
-  if (method === "POST" && url === "/api/admin/v1/permissions/preview") return true;
+  if (method === "POST" && (url === "/api/admin/v1/permissions/preview" || url === "/api/admin/v1/card-access")) return true;
   return (routeRules.read as readonly string[]).includes(method + " " + url);
 }

@@ -10,7 +10,7 @@ const ENV_KEYS = {
   oidc: ["OIDC_ISSUER", "OIDC_CLIENT_ID", "OIDC_CLIENT_SECRET", "OIDC_CALLBACK_URL", "OIDC_NAME", "OIDC_ADMIN_CLAIM"] as const,
   google: ['GOOGLE_CLIENT_ID', 'GOOGLE_CLIENT_SECRET', 'GOOGLE_CALLBACK_URL'] as const,
   slack: ['SLACK_CLIENT_ID', 'SLACK_CLIENT_SECRET', 'SLACK_CALLBACK_URL', 'SLACK_ALLOWED_TEAM_ID'] as const,
-  admin: ['ALLOWED_EMAIL'] as const,
+  admin: ['ALLOWED_EMAIL', 'CARD_CHECK_DAYS'] as const,
 };
 
 const SENSITIVE = new Set(['OIDC_CLIENT_SECRET', 'GOOGLE_CLIENT_SECRET', 'SLACK_CLIENT_SECRET']);
@@ -104,7 +104,7 @@ export function AuthTab({ onFooterChange }: Props) {
         key={key}
         label={label}
         type={isSensitive ? 'password' : 'text'}
-        placeholder={isMasked ? t('auth.secret_set') : isSensitive ? t('auth.secret_not_set') : ''}
+        placeholder={key === 'CARD_CHECK_DAYS' ? '180' : isMasked ? t('auth.secret_set') : isSensitive ? t('auth.secret_not_set') : ''}
         value={isMasked ? '' : value}
         onChange={(nextValue) => handleChange(key, nextValue)}
         disabled={pendingRestart}
@@ -135,6 +135,9 @@ export function AuthTab({ onFooterChange }: Props) {
 
       <section>
         {renderField('ALLOWED_EMAIL', t('auth.allowed_email'))}
+      </section>
+      <section>
+        {renderField('CARD_CHECK_DAYS', t('auth.card_check_days'))}
       </section>
       <section>
         <h3 className="mb-3 text-sm font-semibold text-foreground">OpenID Connect</h3>

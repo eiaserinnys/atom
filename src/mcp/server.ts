@@ -1,3 +1,4 @@
+import { cardCheckDays } from "../services/card-freshness.js";
 import { startRevisionExpiry } from "../services/history/card-revision-expiry.js";
 import { explainDisabledWriteTools } from "./tool-scope.js";
 import { createHistoryQueue, historyDays } from "../services/history/writer.js";
@@ -17,6 +18,7 @@ const __dirname = path.dirname(__filename);
 console.error(loadConfig().description);
 
 async function main(): Promise<void> {
+  cardCheckDays();
   const db = getDb();
   const migrationsDir = db.dbType === 'sqlite'
     ? path.join(__dirname, "../db/migrations-sqlite")

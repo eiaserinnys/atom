@@ -1,4 +1,4 @@
-import { CHECK_INTERVAL_DAYS, hasCheckColumns } from "../../services/card-freshness.js";
+import { cardCheckDays, hasCheckColumns } from "../../services/card-freshness.js";
 import type { Queryable } from "../queryable.js";
 import type { SearchResult, SearchFilters } from "../../shared/types.js";
 import { getDb } from "../client.js";
@@ -21,8 +21,8 @@ export async function searchByBm25(
 ): Promise<SearchResult[]> {
   const dbType = getDb().dbType;
   const overdue = dbType === "postgres"
-    ? "c.last_checked_at < NOW() - INTERVAL '" + CHECK_INTERVAL_DAYS + " days'"
-    : "julianday(c.last_checked_at) < julianday('now') - " + CHECK_INTERVAL_DAYS;
+    ? "c.last_checked_at < NOW() - INTERVAL '" + cardCheckDays() + " days'"
+    : "julianday(c.last_checked_at) < julianday('now') - " + cardCheckDays();
   const flag = await hasCheckColumns(getDb())
     ? "(c.dispute_state IS NOT NULL OR (c.last_checked_at IS NOT NULL AND " + overdue + "))" : "FALSE";
   const weight = penalize && flag !== "FALSE" ? " * (CASE WHEN " + flag + " THEN 0.5 ELSE 1 END)" : "";

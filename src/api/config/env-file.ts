@@ -1,4 +1,5 @@
 const PLAINTEXT_CONFIG_KEYS = new Set([
+  "CARD_CHECK_DAYS",
   "API_PORT",
   "API_HOST",
   "DASHBOARD_DIR",

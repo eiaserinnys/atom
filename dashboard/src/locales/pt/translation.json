@@ -82,6 +82,7 @@
       "no_login_method": "Nenhum método de login restaria. Defina uma senha de administrador ou um provedor OAuth.",
       "oauth_and_bypass": "O bypass local (AUTH_BYPASS) não pode ser combinado com um provedor OAuth.",
       "password_and_bypass": "O bypass local (AUTH_BYPASS) não pode ser combinado com uma senha de administrador.",
+      "invalid_card_check_days": "CARD_CHECK_DAYS — Introduza um número inteiro entre 1 e 3650.",
       "missing_keys": "Faltam configurações obrigatórias: {{keys}}."
     },
     "failed": "Não foi possível concluir. Tente novamente em instantes.",
@@ -375,6 +376,7 @@
     "reconnecting": "Conectando ao servidor..."
   },
   "auth": {
+    "card_check_days": "Intervalo de verificação dos cartões em dias (1–3650)",
     "password_section": "Senha de administrador",
     "password_current": "Senha atual",
     "password_new": "Nova senha",

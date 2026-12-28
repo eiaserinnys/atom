@@ -1,3 +1,4 @@
+import { listCardsToCheck } from "../../db/queries/cards-to-check.js";
 import { getDb } from "../../db/client.js";
 import { readDatabase } from "../../services/access/read-database.js";
 import type { BranchCaller } from "../../services/access/branch-access.js";
@@ -91,6 +92,12 @@ export function registerCardTools(server: McpServer, agentId: string, caller?: B
       return { content: [{ type: "text", text: JSON.stringify(result.card) }] };
     }
   );
+
+  server.tool("list_cards_to_check", "List writable knowledge cards needing a check, in priority order. Pass next_cursor to continue.",
+    { limit: z.number().int().min(1).max(100).default(50), cursor: z.string().max(512).optional(),
+      exclude_card_ids: z.array(uuidSchema).max(200).optional() },
+    async args => ({ content: [{ type: "text", text: JSON.stringify(
+      await listCardsToCheck(getDb(), mutationCaller, args)) }] }));
 
   server.tool("check_card", "Mark this version checked (clears dispute) or disputed without editing.",
     { card_id: uuidSchema, state: z.enum(["checked", "disputed"]), expected_version: z.number().int() },
