@@ -1,3 +1,5 @@
+import { branchAccessSql } from "../../services/access/branch-access.js";
+import { writableHomeJoin } from "../../db/queries/cards-to-check.js";
 import { randomBytes, randomUUID } from "node:crypto";
 import bcrypt from "bcryptjs";
 import type { FastifyPluginAsync, FastifyRequest } from "fastify";
@@ -124,6 +126,51 @@ export const adminRoutes: FastifyPluginAsync = async app => {
   app.get("/nodes", async req => {
     const { parent } = parse(z.object({ parent: id.optional() }), req.query);
     return listPermissionBranches(getDb(), parent ?? null);
+  });
+
+  app.post("/card-access", async req => {
+    const { card_ids } = parse(z.object({ card_ids: z.array(id.toLowerCase()).min(1).max(20) }).strict(), req.body);
+    const db = getDb();
+    const placeholders = (offset: number) => card_ids.map((_, i) => "$" + (i + offset + 1)).join(",");
+    const found = await db.query("SELECT id FROM cards WHERE id IN (" + placeholders(0) + ")", card_ids);
+    const existing = new Set(found.rows.map(row => row.id));
+    const people = await db.query("SELECT id, role, access_scope FROM users WHERE is_active = TRUE ORDER BY id");
+    const identities = await db.query("SELECT user_id, issuer, subject FROM user_identities WHERE confirmed = TRUE ORDER BY issuer, subject");
+    const links = groupBy(identities.rows, row => row.user_id);
+    type Person = { id: string; identities: { issuer: string; subject: string }[] };
+    const cards = card_ids.map(card_id => ({
+      card_id, found: existing.has(card_id), readers: [] as Person[], writers: [] as Person[],
+    }));
+    for (const user of people.rows) {
+      const person = {
+        id: user.id,
+        identities: (links.get(user.id) ?? []).map(({ issuer, subject }) => ({ issuer, subject })),
+      };
+      const canWrite = user.role !== "viewer";
+      if (user.role === "admin" || user.access_scope === "all") {
+        for (const card of cards) {
+          if (!card.found) continue;
+          card.readers.push(person);
+          if (canWrite) card.writers.push(person);
+        }
+        continue;
+      }
+      const { ctes, values } = branchAccessSql({ subject: "user", id: user.id, accessScope: "branches", canWrite });
+      const grants = await db.query(`WITH RECURSIVE ${ctes}
+        SELECT c.id, writable.id AS writable_home FROM cards c
+        JOIN readable_card_grants readable ON readable.card_id = c.id
+        LEFT ${writableHomeJoin}
+        WHERE c.id IN (${placeholders(values.length)})`, [...values, ...card_ids]);
+      for (const card of cards) {
+        const grant = grants.rows.find(row => row.id === card.card_id);
+        if (!grant || !card.found) continue;
+        card.readers.push(person);
+        if (grant.writable_home) card.writers.push(person);
+      }
+    }
+    const common = (field: "readers" | "writers") =>
+      cards[0]![field].filter(person => cards.every(card => card[field].includes(person)));
+    return { cards, readers: common("readers"), writers: common("writers") };
   });
 
   app.get("/people", async () => {

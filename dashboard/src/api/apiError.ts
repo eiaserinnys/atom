@@ -13,7 +13,7 @@ const KNOWN_CODE_TEXT: Record<string, string> = {
   SESSION_INVALID: 'auth.password_session_lost',
 };
 
-const STARTUP_REASONS = new Set(['no_login_method', 'oauth_and_bypass', 'password_and_bypass', 'missing_keys']);
+const STARTUP_REASONS = new Set(['no_login_method', 'oauth_and_bypass', 'password_and_bypass', 'invalid_card_check_days', 'missing_keys']);
 const KEY_NAME = /^[A-Z][A-Z0-9_]*$/;
 
 export interface ApiErrorDetail {

@@ -7,6 +7,7 @@ import type { AgentScope } from "../shared/types.js";
 
 export const READ_ONLY_MCP_TOOLS = [
   "get_card",
+  "list_cards_to_check",
   "get_backlinks",
   "get_node",
   "list_children",

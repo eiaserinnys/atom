@@ -82,6 +82,7 @@
       "no_login_method": "Aucune méthode de connexion ne resterait. Définissez un mot de passe administrateur ou un fournisseur OAuth.",
       "oauth_and_bypass": "Le contournement local (AUTH_BYPASS) ne peut pas être combiné avec un fournisseur OAuth.",
       "password_and_bypass": "Le contournement local (AUTH_BYPASS) ne peut pas être combiné avec un mot de passe administrateur.",
+      "invalid_card_check_days": "CARD_CHECK_DAYS — Saisissez un entier de 1 à 3650.",
       "missing_keys": "Réglages obligatoires manquants : {{keys}}."
     },
     "failed": "L'opération a échoué. Réessayez dans un instant.",
@@ -375,6 +376,7 @@
     "reconnecting": "Reconnexion au serveur..."
   },
   "auth": {
+    "card_check_days": "Intervalle de vérification des fiches en jours (1–3650)",
     "password_section": "Mot de passe administrateur",
     "password_current": "Mot de passe actuel",
     "password_new": "Nouveau mot de passe",

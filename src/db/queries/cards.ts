@@ -1,4 +1,5 @@
-import { CHECK_INTERVAL_DAYS } from "../../services/card-freshness.js";
+import { getDb } from "../client.js";
+import { cardCheckDays } from "../../services/card-freshness.js";
 import { cardActorIds, type CardActor } from "../../services/access/branch-access.js";
 import type { Card, CreateCardInput, UpdateCardInput } from "../../shared/types.js";
 import type { Queryable } from "../queryable.js";
@@ -18,7 +19,7 @@ export function rowToCard(row: Record<string, unknown>): Card {
   return {
     last_checked_at: checked,
     dispute_state: disputed ? "disputed" : null,
-    may_be_out_of_date: disputed || (checked !== null && Date.now() - Date.parse(checked) > CHECK_INTERVAL_DAYS * 86400000),
+    may_be_out_of_date: disputed || (checked !== null && Date.now() - Date.parse(checked) > cardCheckDays() * 86400000),
     id: row["id"] as string,
     card_type: row["card_type"] as Card["card_type"],
     title: row["title"] as string,
@@ -186,6 +187,9 @@ export async function updateCardById(
     sets.push(`updated_by_user_id = $${idx++}`, `updated_by_key_id = $${idx++}`);
     values.push(...cardActorIds(caller));
   }
+
+  // The SQLite trigger truncates edits to seconds, hiding edits just after a check.
+  if (getDb().dbType === "sqlite") sets.push("updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')");
 
   // bump version
   sets.push(`version = version + 1`);

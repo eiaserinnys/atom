@@ -9,7 +9,7 @@
 
 **A knowledge base of the agents, by the agents, for the agents.**
 
-`atom` organizes knowledge as a tree for AI agents to read and write. Agents read and update the tree through 19 Model Context Protocol (MCP) tools or a Fastify REST API. Humans inspect and edit the same tree in a three-panel React dashboard that updates in real time over Server-Sent Events (`GET /events`). The [`skills/`](skills/) directory ships [Agent Skills](#agent-skills) that teach agents how to write cards and keep the tree organized.
+`atom` organizes knowledge as a tree for AI agents to read and write. Agents read and update the tree through 20 Model Context Protocol (MCP) tools or a Fastify REST API. Humans inspect and edit the same tree in a three-panel React dashboard that updates in real time over Server-Sent Events (`GET /events`). The [`skills/`](skills/) directory ships [Agent Skills](#agent-skills) that teach agents how to write cards and keep the tree organized.
 
 ![atom three-panel dashboard](docs/screenshots/overview.png)
 
@@ -143,7 +143,7 @@ Open `http://localhost:5173`. In this mode there is no sign-in and every request
 
 ## Connecting Agents via MCP
 
-Agents can connect to 19 MCP tools via stateless Streamable HTTP (`POST /mcp`) or local `stdio`.
+Agents can connect to 20 MCP tools via stateless Streamable HTTP (`POST /mcp`) or local `stdio`.
 
 ### Streamable HTTP MCP (Recommended)
 
@@ -184,14 +184,15 @@ npm run mcp
 > [!NOTE]
 > `get_card_neighbors` requires the HTTP server's OpenAI embedding service and returns `NEIGHBORS_HTTP_ONLY` when invoked over `stdio`.
 
-### MCP Tool Reference (19 Tools)
+### MCP Tool Reference (20 Tools)
 
-Keys with the `write` scope can call all 19 tools. Keys with the `read` scope can call the nine query tools and `request_node_move`. The table marks which tools require `write` scope.
+Keys with the `write` scope can call all 20 tools. Keys with the `read` scope can call the ten query tools and `request_node_move`. The table marks which tools require `write` scope.
 
 | Category | Tool | Scope | Purpose |
 | :--- | :--- | :--- | :--- |
 | **Card** | `create_card` | `write` | Create a `structure` or `knowledge` card (`title`, `content`, `tags`, `references`, source fields) and place it in the tree (`parent_node_id`, `position`). |
 | | `get_card` | `read` | Fetch a card's fields by `card_id`. |
+| | `list_cards_to_check` | `read` | List writable knowledge cards needing review. Returns `cards` and `next_cursor`. Read-only keys get an empty list. |
 | | `check_card` | `write` | Set `state` to `checked` or `disputed` for `card_id` and `expected_version`. See [history](docs/history.md). |
 | | `update_card` | `write` | Optionally include `edit_reason` (up to 500 characters) with an edit, including in `batch_op` updates. Update `title`, `content`, `tags`, `references`, `content_timestamp`, or source fields; omitted fields stay as they are, but `content`, `tags`, and `references` are replaced in full, not patched. Send the card's `version` from `get_card` as `expected_version` for optimistic locking when another session may edit the same card. |
 | | `delete_card` | `write` | Delete a card, every `tree_nodes` row pointing to it (symlinks included), and the subtrees below them. A card whose only canonical node is in that range is deleted too, with every symlink node of it elsewhere; a card with several canonical nodes, or only symlink nodes, stays while a node of it remains outside the range. Returns `{ deleted, deleted_card_ids, deleted_node_count, deleted_link_count }`; `dry_run: true` only reports. |
@@ -209,6 +210,10 @@ Keys with the `write` scope can call all 19 tools. Keys with the `read` scope ca
 | | `get_card_neighbors` | `read` | Return nearest-neighbor cards by OpenAI embedding cosine similarity (default `limit` `20`, max `50`; HTTP MCP only). |
 | | `evaluate_cards` | `read` | Evaluate 1 to 48 candidate `card_ids` against a Jev query and context, returning a relevance `score` (`0` to `1`) for each card. |
 | **Batch** | `batch_op` | `write` | Run multiple card and tree mutations in one database transaction. |
+
+`list_cards_to_check` returns each card once, with `card_id`, `title`, `version`, `reason`, `last_checked_at` and `updated_at`. Reasons in order are `disputed`, `changed` since the last check, `overdue` (oldest check first) and `never_checked`. Other groups show the most recent edit first. Pass `next_cursor` as `cursor` until it is null. Set `limit` to 1–100 (default 50) and optionally supply up to 200 IDs in `exclude_card_ids`. Use `get_card` to read the body.
+
+An Admin can set `CARD_CHECK_DAYS` in the authentication settings or environment and restart Atom. Use an integer from 1 to 3650. The default is 180 days. The same interval controls overdue results, the stale mark and search ranking.
 
 Tools that take a `parent_node_id` (`create_card`, `create_symlink`, `move_node`, `batch_op`) place the node under the canonical node of that symlink's card when that parent is a symlink node (one of them if the card has several, the symlink node itself if it has none), so check the `parent_node_id` in the response (`create_card` and the `batch_op` results for `creates`, `symlinks`, and `moves` do not return the parent, so call `get_node` to confirm it; the `child_ordered` result of `batch_op` lists the resolved parent `node_id` of each `child_orders` item). `position` in the creating tools is a sort key (usually in steps of 100), not a 0-based index: omit it to append at the end, and use `move_node` with `before` or `after` to choose a spot. `node_id` is a tree position (`node:` in `compile_subtree` output) and `card_id` is card content (`card:`); each argument description says which of the two it takes. They are easy to swap: `create_symlink` takes a `card_id` (the card to link) together with a `parent_node_id` (the tree position to put it under).
 
@@ -366,8 +371,8 @@ Browser API access is denied by default:
   - `viewer`: Can read the tree, use the query endpoints, submit eligible move requests, and cancel their own requests. The query `POST` endpoints are `/tree/:nodeId/compile`, `/tree/:nodeId/compile/sections`, `/tree/compile/contents`, `/search/evaluate`, and `/search/expand`. Tree edits and approval or rejection of move requests require write access.
 - **Immediate enforcement**: Changing a user's role or deactivating a user (`is_active = false`) in **Settings > Users** takes effect on the very next HTTP request.
 - **Agent key scopes (`agents.scope`)**:
-  - `write`: Can invoke all 19 MCP tools and call mutating agent REST endpoints (`POST /api/cards`, `PATCH /api/cards/:cardId`, `POST /api/cards/:cardId/check`). Keys created before scopes existed have `write`, and so does a key issued through the API without a `scope` field.
-  - `read`: Can call the nine query MCP tools and submit eligible move requests through `request_node_move` or `POST /api/tree/move-requests`. Either key scope can cancel its own request with `POST /api/tree/move-requests/:id/cancel`. Direct tree changes require `write` scope. The dashboard issues `read` keys by default. Calling a write tool by name answers with an error that names the cause ("This API key has read scope, so write tools are disabled (create_card)..."), and the `403` body says the key has read scope and that a write-scope key is needed.
+  - `write`: Can invoke all 20 MCP tools and call mutating agent REST endpoints (`POST /api/cards`, `PATCH /api/cards/:cardId`, `POST /api/cards/:cardId/check`). Keys created before scopes existed have `write`, and so does a key issued through the API without a `scope` field.
+  - `read`: Can call the ten query MCP tools and submit eligible move requests through `request_node_move` or `POST /api/tree/move-requests`. Either key scope can cancel its own request with `POST /api/tree/move-requests/:id/cancel`. Direct tree changes require `write` scope. The dashboard issues `read` keys by default. Calling a write tool by name answers with an error that names the cause ("This API key has read scope, so write tools are disabled (create_card)..."), and the `403` body says the key has read scope and that a write-scope key is needed.
   - Only `admin` users can issue or deactivate agent keys.
 
 ## Running with PostgreSQL
