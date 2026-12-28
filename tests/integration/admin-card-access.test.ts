@@ -1,6 +1,8 @@
 import { randomUUID } from "node:crypto";
 import Fastify from "fastify";
 import { SignJWT } from "jose";
+import { registerHistory } from "../../src/api/history.js";
+import { assertRouteAccessRule } from "../../src/api/route-access.js";
 import { adminRoutes } from "../../src/api/routes/admin.js";
 import { cardRoutes } from "../../src/api/routes/cards.js";
 import { authMiddleware } from "../../src/api/middleware/auth.js";
@@ -18,9 +20,11 @@ describe.each(["postgres", "sqlite"] as const)("admin card access on %s", (backe
       setDb(db);
       const env = process.env;
       const secret = randomUUID();
-      process.env = { ...env, JWT_SECRET: secret, GOOGLE_CLIENT_ID: "fixture" };
+      process.env = { ...env, JWT_SECRET: secret, HISTORY_DAYS: "7", GOOGLE_CLIENT_ID: "fixture" };
       delete process.env.AUTH_BYPASS;
       const app = Fastify();
+      const history = registerHistory(app, db)!;
+      app.addHook("onRoute", assertRouteAccessRule);
       app.addHook("preHandler", authMiddleware);
       app.register(adminRoutes, { prefix: "/api/admin/v1" });
       app.register(cardRoutes);
@@ -63,15 +67,30 @@ describe.each(["postgres", "sqlite"] as const)("admin card access on %s", (backe
           }
         }
         const key = await createAdminKey(db, "test", null);
-        const request = (card_ids: string[], headers = { authorization: "Bearer " + key.secret }) =>
+        const request = (card_ids: string[], headers: Record<string, string> = { authorization: "Bearer " + key.secret }) =>
           app.inject({ method: "POST", url: "/api/admin/v1/card-access", headers, payload: { card_ids } });
         const ids = [first.card.id, second.card.id];
+        expect((await request(ids, {})).statusCode).toBe(401);
+        const personal = await app.inject({
+          method: "POST", url: "/api/admin/v1/keys",
+          headers: { authorization: "Bearer " + key.secret },
+          payload: { agent_id: "personal", name: "Personal", scope: "write", owner_user_id: people[0].id },
+        });
+        expect(personal.statusCode).toBe(201);
+        expect((await request(ids, { "x-api-key": personal.json().secret })).statusCode).toBe(403);
         expect((await request(ids, people[0].headers)).statusCode).toBe(401);
         expect((await request([])).statusCode).toBe(400);
         expect((await request(Array(21).fill(ids[0]))).statusCode).toBe(400);
         const response = await request(ids);
         expect(response.statusCode).toBe(200);
         expect(response.body).not.toMatch(/title|body|email|@|pending/);
+        await history.flush();
+        const reads = await db.query(
+          "SELECT * FROM history_entries WHERE action = $1 AND kind = 'read'",
+          ["POST /api/admin/v1/card-access"],
+        );
+        expect(reads.rows).toEqual([expect.objectContaining({ key_id: key.id, result: "ok" })]);
+        expect(JSON.stringify(reads.rows)).not.toMatch(/private title|other title|private body/);
         const result = response.json();
         type Person = { id: string; identities: { issuer: string; subject: string }[] };
         const expected: { card_id: string; found: boolean; readers: Person[]; writers: Person[] }[] = [];
