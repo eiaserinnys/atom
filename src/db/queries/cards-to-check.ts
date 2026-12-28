@@ -26,7 +26,9 @@ export async function listCardsToCheck(
       ? `EXTRACT(EPOCH FROM ${column})::double precision`
       : `(julianday(${column}) - 2440587.5) * 86400`;
   const cutoff = bind(Date.now() / 1000 - cardCheckDays() * 86400);
-  const exclude = exclude_card_ids.length ? `AND c.id NOT IN (${exclude_card_ids.map(bind).join(",")})` : "";
+  const exclude = exclude_card_ids.length
+    ? `AND c.id NOT IN (${exclude_card_ids.map((id) => bind(id.toLowerCase())).join(",")})`
+    : "";
   let after = "";
   if (cursor !== undefined) {
     const key = cursorKey.parse(JSON.parse(Buffer.from(cursor, "base64url").toString()));

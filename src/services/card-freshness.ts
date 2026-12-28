@@ -3,7 +3,7 @@ import { getDb } from "../db/client.js";
 
 export function cardCheckDays(env: Record<string, string | undefined> = process.env): number {
   const value = env.CARD_CHECK_DAYS;
-  if (value === undefined) return 180;
+  if (value === undefined || value.trim() === "") return 180;
   const days = Number(value);
   if (!/^\d+$/.test(value) || days < 1 || days > 3650) {
     throw new Error("CARD_CHECK_DAYS must be an integer from 1 to 3650");

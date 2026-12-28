@@ -9,7 +9,20 @@ import { createCard, getCard, updateCard } from "../../src/services/card.service
 import { searchCards } from "../../src/services/search.service.js";
 import { inspectStartupConfig } from "../../src/api/startup-config.js";
 import { checkSaveKeepsStartupValid } from "../../src/api/config/save-guard.js";
+import { parseEnvFileContent } from "../../src/config/load-env.js";
+import { cardCheckDays } from "../../src/services/card-freshness.js";
 import { withMigration017 } from "./migration-018-fixture.js";
+
+test.each(["", "   "])("blank check days %j restore 180 on startup and save", (value) => {
+  const envFile = "/tmp/atom-test.env";
+  const env = { AUTH_BYPASS: "1", ATOM_ENV_FILE: envFile };
+  const content = `CARD_CHECK_DAYS=${value}\nALLOWED_EMAIL=user@example.com`;
+  expect(cardCheckDays({ CARD_CHECK_DAYS: value })).toBe(180);
+  const startup = { ...env, ...parseEnvFileContent(content) };
+  expect(cardCheckDays(startup)).toBe(180);
+  expect(inspectStartupConfig(startup, { envFile, envFileFound: true }).errors).toEqual([]);
+  expect(checkSaveKeepsStartupValid(envFile, content, env)).toEqual({ ok: true });
+});
 
 test.each(["0", "3651", "abc"])("rejects %s on startup and save", (value) => {
   const envFile = "/tmp/atom-test.env";
@@ -95,6 +108,8 @@ describe.each(["postgres", "sqlite"] as const)("check queue on %s", (backend) =>
         const expected = [disputed, changed, older, old, recent, never];
         const rows = (await list()).cards;
         expect(rows.map((r: any) => r.card_id)).toEqual(expected);
+        const excluded = await list({ exclude_card_ids: [disputed.toUpperCase()] });
+        expect(excluded.cards).toEqual(rows.slice(1));
         expect(rows.map((r: any) => r.reason)).toEqual([
           "disputed",
           "changed",

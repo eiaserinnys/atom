@@ -39,6 +39,10 @@ test('the Admin field submits days, displays a refused save and accepts a correc
     }
     await save('30');
     expect(footer.message?.ok).toBe(true);
+    await save('');
+    expect(footer.message?.ok).toBe(true);
+    expect(field.value).toBe('');
+    expect(field.placeholder).toBe('180');
   } finally {
     act(() => root.unmount());
   }
